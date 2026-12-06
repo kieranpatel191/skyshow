@@ -104,16 +104,26 @@ export function compileManuscript(source, options = {}) {
     askCount: ir.askCount,
   }).replace(/</g, '\\u003c');
 
-  const registerOptions = ['editorial', 'swiss', 'rams', 'daylight']
+  const swatchDefs = [
+    { id: 'editorial', label: '东方静奢', bg: '#F7F5F0', accent: '#1E3BA5' },
+    { id: 'swiss', label: '瑞士网格', bg: '#FAFAF8', accent: '#002FA7' },
+    { id: 'rams', label: '精密仪器', bg: '#15181D', accent: '#E08A2E' },
+    { id: 'daylight', label: '纯净原生', bg: '#F5F5F7', accent: '#0066CC' },
+  ];
+  const swatchHtml = swatchDefs
     .map(
-      (r) =>
-        `<option value="${r}"${ir.style.register === r ? ' selected' : ''}>${escHtml(REGISTER_META[r].name.slice(0, 4))}</option>`
+      (s) =>
+        `<button type="button" class="sky-swatch${ir.style.register === s.id ? ' is-selected' : ''}" data-pick-register="${s.id}">
+          <span class="sky-swatch-chip" style="background:${s.bg};--chip-accent:${s.accent};"></span>
+          <span>${s.label}</span>
+        </button>`
     )
     .join('');
 
   const css = buildStylesheet();
   const clientCode = `${getClientExprSnippet()}\n${loadClientRuntime()}`;
   const initialView = ir.style.initialView === 'deck' ? 'deck' : 'read';
+  const respondBtnClass = ir.askCount > 0 ? 'sky-btn sky-btn-primary' : 'sky-btn sky-btn-ghost';
 
   const html = `<!doctype html>
 <html lang="zh-CN" data-register="${escHtml(ir.style.register)}" data-theme="${escHtml(ir.style.theme)}">
@@ -128,17 +138,26 @@ export function compileManuscript(source, options = {}) {
   <header class="sky-bar">
     <div class="sky-brand">
       <span class="sky-mark"><span class="sky-mark-dot"></span>SkyShow</span>
-      <span class="sky-mode-hint" title="${escHtml(ir.style.modeReason || '')}">${escHtml(REGISTER_META[ir.style.register]?.name?.slice(0, 4) || '')} · ${escHtml(MODE_META[ir.style.mode]?.short || '')}</span>
+      <span class="sky-mode-hint">${escHtml(MODE_META[ir.style.mode]?.short || '')}</span>
     </div>
     <div class="sky-controls">
-      <div class="sky-seg" role="group" aria-label="阅读与演示视图切换">
+      <div class="sky-seg" data-seg role="group" aria-label="视图切换">
+        <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
         <button type="button" data-view-btn="read" aria-pressed="${initialView === 'read' ? 'true' : 'false'}">长页</button>
         <button type="button" data-view-btn="deck" aria-pressed="${initialView === 'deck' ? 'true' : 'false'}">幻灯片</button>
       </div>
-      <select class="sky-select" data-register-select aria-label="视觉谱系">${registerOptions}</select>
-      <button type="button" class="sky-btn" data-theme-toggle aria-label="切换明暗主题">${ir.style.theme === 'dark' ? '浅色纸面' : '深色仪器'}</button>
-      <button type="button" class="sky-btn sky-btn-primary" data-open-respond>
-        回传 AI <span class="sky-badge" data-respond-badge style="display:none;">0</span>
+      <button type="button" class="sky-btn" data-appearance-toggle aria-expanded="false" aria-haspopup="true">外观</button>
+      <div class="sky-popover" data-appearance-popover role="dialog" aria-label="外观与明暗">
+        <div class="sky-pop-label"><span>视觉气质</span></div>
+        <div class="sky-swatch-grid">${swatchHtml}</div>
+        <div class="sky-pop-row">
+          <span>深色外观</span>
+          <button type="button" class="sky-btn" data-theme-toggle aria-pressed="${ir.style.theme === 'dark' ? 'true' : 'false'}">${ir.style.theme === 'dark' ? '已开启' : '浅色纸面'}</button>
+        </div>
+      </div>
+      <button type="button" class="${respondBtnClass}" data-open-respond>
+        <span data-respond-label>${ir.askCount > 0 ? '回传 AI' : '批注'}</span>
+        <span class="sky-badge" data-respond-badge style="display:none;">0</span>
       </button>
     </div>
   </header>
@@ -153,11 +172,11 @@ export function compileManuscript(source, options = {}) {
     ${sectionsHtml}
   </main>
 
-  <div class="sky-float-bar" data-float-bar style="${ir.askCount > 0 ? '' : 'display:none;'}">
+  <div class="sky-float-bar${ir.askCount > 0 ? '' : ' is-hidden'}" data-float-bar>
     <span class="sky-float-status" data-float-status>待拍板 ${ir.askCount} 项</span>
     <div style="display:flex;gap:6px;">
       ${ir.askCount > 0 ? '<button type="button" class="sky-btn" data-next-ask>下一项</button>' : ''}
-      <button type="button" class="sky-btn sky-btn-primary" data-open-respond>确认并回传</button>
+      <button type="button" class="sky-btn sky-btn-primary" data-open-respond>回传给 AI</button>
     </div>
   </div>
 
@@ -165,18 +184,18 @@ export function compileManuscript(source, options = {}) {
     <button type="button" class="sky-btn" data-deck-prev>上一页</button>
     <span style="font-size:12.5px;color:var(--muted);min-width:52px;text-align:center;" data-deck-counter>1 / ${ir.blocks.length + 1}</span>
     <button type="button" class="sky-btn sky-btn-primary" data-deck-next>下一页</button>
-    <button type="button" class="sky-btn" data-view-btn="read">退出幻灯片</button>
+    <button type="button" class="sky-btn sky-btn-ghost" data-view-btn="read">返回长页</button>
   </nav>
 
-  <div class="sky-drawer-mask" data-respond-modal role="dialog" aria-modal="true" aria-label="回传决策与批注给 AI">
+  <div class="sky-drawer-mask" data-respond-modal role="dialog" aria-modal="true" aria-label="回传给 AI">
     <div class="sky-drawer">
-      <h3>回传给 AI Agent</h3>
-      <p style="margin:0 0 12px;font-size:13.5px;color:var(--muted);" data-respond-desc>以下已自动整理你的选项、Schema 修改与页面批注：</p>
+      <h3>回传给 AI</h3>
+      <p style="margin:0 0 12px;font-size:13.5px;color:var(--muted);" data-respond-desc>已整理好你的选择与批注，发送后 AI 将按此继续推进。</p>
       <pre data-respond-preview></pre>
       <div class="sky-drawer-actions">
-        <button type="button" class="sky-btn" data-close-respond>关闭</button>
-        <button type="button" class="sky-btn" data-download-respond>导出 JSON</button>
-        <button type="button" class="sky-btn" data-copy-respond>复制回执</button>
+        <button type="button" class="sky-btn sky-btn-ghost" data-close-respond>先不发</button>
+        <button type="button" class="sky-btn" data-download-respond>导出文件</button>
+        <button type="button" class="sky-btn" data-copy-respond>复制</button>
         <button type="button" class="sky-btn sky-btn-primary" data-send-respond>发送给 AI</button>
       </div>
     </div>

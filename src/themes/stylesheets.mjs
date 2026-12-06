@@ -1,11 +1,14 @@
 /**
  * SkyShow Compiled Stylesheet — De-boxed Editorial × Swiss Precision × Rams Instrument.
- * Zero card-inside-card clutter, zero transition:all, full 390px mobile & 16:9 Deck parity.
+ * Unified Apple-grade state-transition motion, GPU-composited transforms, zero reflow jank.
  */
 import { emitTokenCss } from './tokens.mjs';
+import { emitMotionCss } from './motion.mjs';
 
 export function buildStylesheet() {
   return `${emitTokenCss()}
+
+${emitMotionCss()}
 
 *, *::before, *::after { box-sizing: border-box; }
 html {
@@ -22,7 +25,7 @@ body {
   font-size: 15px;
   line-height: 1.72;
   font-variant-numeric: tabular-nums;
-  transition: background-color 180ms ease, color 180ms ease;
+  transition: background-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
 }
 
 /* --- Minimal Instrument Top Bar --- */
@@ -38,6 +41,7 @@ body {
   height: 50px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
+  transition: background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
 }
 .sky-brand {
   display: flex;
@@ -61,6 +65,7 @@ body {
   border-radius: 2px;
   background: var(--accent);
   display: inline-block;
+  transition: background-color var(--dur-base) var(--ease-out);
 }
 .sky-mode-hint {
   font-size: 12px;
@@ -74,13 +79,7 @@ body {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-.sky-seg {
-  display: inline-flex;
-  background: var(--surface);
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
+  position: relative;
 }
 .sky-seg button {
   appearance: none;
@@ -90,17 +89,15 @@ body {
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: calc(var(--radius-sm) - 1px);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: color var(--dur-fast) var(--ease-out);
 }
 .sky-seg button[aria-pressed="true"],
 .sky-seg button.active {
-  background: var(--canvas);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 .sky-btn {
   appearance: none;
@@ -117,38 +114,134 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-press), opacity var(--dur-fast) var(--ease-out);
 }
 .sky-btn:hover { border-color: var(--line-strong); color: var(--ink); }
+.sky-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
+.sky-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.sky-btn-ghost:hover { background: var(--surface); border-color: transparent; color: var(--ink); }
 .sky-btn-primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
 }
 .sky-btn-primary:hover { opacity: 0.92; color: var(--accent-ink); border-color: var(--accent); }
-.sky-select {
-  appearance: none;
-  border: 1px solid var(--line);
-  background: var(--canvas);
-  color: var(--ink-soft);
-  font-family: inherit;
-  font-size: 12px;
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+.sky-btn.is-done {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+.sky-btn.is-hidden {
+  opacity: 0;
+  transform: scale(0.94);
+  pointer-events: none;
+  display: none;
 }
 .sky-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
+  min-width: 17px;
+  height: 17px;
   padding: 0 5px;
   border-radius: 99px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: rgba(255, 255, 255, 0.22);
+  color: inherit;
   font-size: 11px;
   font-weight: 600;
+  transition: transform var(--dur-fast) var(--ease-spring);
+}
+.sky-badge.is-bump { transform: scale(1.22); }
+
+/* --- Apple-Style Appearance Popover (Visual Swatches + Dark/Light) --- */
+.sky-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 268px;
+  padding: 12px;
+  background: var(--canvas);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05);
+  transform-origin: top right;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), visibility 0s linear var(--dur-fast);
+}
+.sky-popover.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), visibility 0s;
+}
+.sky-pop-label {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 0 0 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sky-swatch-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.sky-swatch {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+  padding: 8px 9px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ink-soft);
+  text-align: left;
+  transition: border-color var(--dur-micro) ease, background-color var(--dur-micro) ease, transform var(--dur-micro) var(--ease-press);
+}
+.sky-swatch:active { transform: scale(0.97); }
+.sky-swatch:hover { border-color: var(--line-strong); color: var(--ink); }
+.sky-swatch.is-selected { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 500; }
+.sky-swatch-chip {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  flex-shrink: 0;
+  position: relative;
+  overflow: hidden;
+}
+.sky-swatch-chip::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  height: 7px;
+  background: var(--chip-accent);
+}
+.sky-pop-row {
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--ink-soft);
 }
 
 /* --- Main Editorial Container --- */
@@ -201,7 +294,7 @@ body {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .sky-sec-title {
   margin: 0;
@@ -224,18 +317,19 @@ body {
   border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius) var(--radius) 0;
   padding: clamp(14px, 2vw, 20px) clamp(16px, 2.4vw, 24px);
+  transition: background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
 }
 .sky-verdict-lead {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(18px, 2.1vw, 22px);
+  font-size: clamp(17.5px, 2vw, 21px);
   line-height: 1.5;
   color: var(--ink);
 }
 .sky-verdict-highlight {
-  margin-top: 12px;
+  margin-top: 11px;
   display: inline-block;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--accent);
   background: var(--accent-soft);
@@ -243,8 +337,8 @@ body {
   border-radius: var(--radius-sm);
 }
 .sky-takeaways {
-  margin: 14px 0 0;
-  padding: 14px 0 0;
+  margin: 13px 0 0;
+  padding: 13px 0 0;
   border-top: 1px solid var(--line);
   list-style: none;
   display: grid;
@@ -267,7 +361,7 @@ body {
   background: var(--accent);
 }
 
-/* --- Optical Metric Strip (De-boxed, hairline dividers) --- */
+/* --- Optical Metric Strip --- */
 .sky-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -275,7 +369,7 @@ body {
   border-bottom: 1px solid var(--line);
 }
 .sky-metric {
-  padding: 18px 20px 18px 0;
+  padding: 16px 20px 16px 0;
   border-right: 1px solid var(--line);
 }
 .sky-metric:last-child { border-right: 0; }
@@ -284,7 +378,7 @@ body {
 .sky-metric-val {
   margin-top: 4px;
   font-family: var(--font-display);
-  font-size: clamp(24px, 3vw, 32px);
+  font-size: clamp(24px, 3vw, 31px);
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -302,10 +396,10 @@ body {
   font-family: var(--font-display);
   font-size: 21px;
   font-weight: 600;
-  margin: 28px 0 10px;
+  margin: 26px 0 10px;
   letter-spacing: -0.015em;
 }
-.sky-prose h3 { font-size: 16px; font-weight: 600; margin: 20px 0 8px; }
+.sky-prose h3 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
 .sky-prose p { margin: 0 0 12px; color: var(--ink-soft); }
 .sky-prose ul, .sky-prose ol { margin: 8px 0 14px; padding-left: 20px; color: var(--ink-soft); }
 .sky-prose li { margin-bottom: 5px; }
@@ -330,6 +424,7 @@ body {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
+  transition: background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
 }
 .sky-topo-stage {
   position: relative;
@@ -345,13 +440,14 @@ body {
   height: auto;
   user-select: none;
 }
-.sky-node { cursor: pointer; transition: opacity 180ms ease; }
+.sky-node { cursor: pointer; transition: opacity var(--dur-fast) var(--ease-out); }
 .sky-node rect.sky-node-box {
   fill: var(--canvas);
   stroke: var(--line-strong);
   stroke-width: 1.25;
-  transition: stroke 160ms ease, fill 160ms ease;
+  transition: stroke var(--dur-fast) var(--ease-out), fill var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
 }
+.sky-node:hover rect.sky-node-box { stroke: var(--accent); }
 .sky-node[data-role="entry"] rect.sky-node-box { stroke: var(--accent); stroke-width: 1.6; }
 .sky-node[data-role="store"] rect.sky-node-box { fill: var(--surface); }
 .sky-node.is-active rect.sky-node-box {
@@ -359,26 +455,39 @@ body {
   stroke-width: 2.2;
   fill: var(--accent-soft);
 }
-.sky-node.is-dim { opacity: 0.28; }
+.sky-node.is-dim { opacity: 0.24; }
+.sky-edge { transition: opacity var(--dur-fast) var(--ease-out); }
 .sky-edge path {
   fill: none;
   stroke: var(--muted);
   stroke-width: 1.4;
-  transition: stroke 180ms ease, stroke-width 180ms ease, opacity 180ms ease;
+  transition: stroke var(--dur-fast) var(--ease-out), stroke-width var(--dur-fast) var(--ease-out);
 }
 .sky-edge[data-kind="async"] path { stroke-dasharray: 5 4; }
 .sky-edge[data-kind="fallback"] path { stroke-dasharray: 2 3; stroke: var(--warn); }
-.sky-edge.is-active path { stroke: var(--accent); stroke-width: 2.4; }
-.sky-edge.is-dim { opacity: 0.2; }
+.sky-edge.is-active path {
+  stroke: var(--accent);
+  stroke-width: 2.3;
+  stroke-dasharray: 7 5;
+  animation: skyEdgeFlow 950ms linear infinite;
+}
+@keyframes skyEdgeFlow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+.sky-edge.is-dim { opacity: 0.16; }
 .sky-edge-pill {
   fill: var(--canvas);
   stroke: var(--line);
   stroke-width: 0.8;
+  transition: stroke var(--dur-fast) ease, fill var(--dur-fast) ease;
 }
+.sky-edge.is-active .sky-edge-pill { stroke: var(--accent); }
 .sky-edge-text {
   font-family: var(--font-sans);
   font-size: 11px;
   fill: var(--muted);
+  transition: fill var(--dur-fast) ease;
 }
 .sky-edge.is-active .sky-edge-text { fill: var(--accent); font-weight: 600; }
 .sky-topo-bar {
@@ -387,7 +496,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 11px 16px;
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
@@ -407,14 +516,16 @@ body {
   padding: 4px 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-micro) var(--ease-press);
 }
+.sky-step-dot:hover { border-color: var(--line-strong); color: var(--ink); }
 .sky-step-dot.is-current {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
 }
-.sky-topo-inspector {
-  padding: 12px 16px;
+.sky-topo-inspector-inner {
+  padding: 11px 16px;
   border-top: 1px solid var(--line);
   font-size: 13.5px;
   color: var(--ink-soft);
@@ -423,7 +534,6 @@ body {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  min-height: 44px;
 }
 .sky-ref-chip {
   font-family: var(--font-mono);
@@ -453,7 +563,7 @@ body {
 .sky-diag[data-level="danger"] { border-left-color: var(--danger); }
 .sky-diag[data-level="ok"] { border-left-color: var(--ok); }
 
-/* --- Plan Decision Tree (Why > What > How > Where) --- */
+/* --- Plan Decision Tree (Smooth Grid Collapse) --- */
 .sky-plan-why {
   margin-bottom: 14px;
   padding: 10px 14px;
@@ -467,6 +577,7 @@ body {
   border-left: 1.5px solid var(--line);
   margin: 10px 0 10px 4px;
   padding-left: 16px;
+  transition: border-color var(--dur-fast) ease;
 }
 .sky-claim[data-depth="0"] {
   border-left: 2px solid var(--line-strong);
@@ -485,7 +596,7 @@ body {
   appearance: none;
   border: 0;
   background: transparent;
-  padding: 0;
+  padding: 2px 0;
   text-align: left;
   font-family: inherit;
   font-size: 15px;
@@ -502,9 +613,8 @@ body {
   width: 12px;
   font-size: 11px;
   color: var(--muted);
-  transition: transform 160ms ease;
+  transition: transform var(--dur-fast) var(--ease-spring);
 }
-.sky-claim.is-collapsed > .sky-claim-body { display: none; }
 .sky-claim.is-collapsed > .sky-claim-head .sky-claim-caret { transform: rotate(-90deg); }
 .sky-level-tag {
   font-size: 11px;
@@ -525,11 +635,14 @@ body {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   overflow: hidden;
+  transition: border-color var(--dur-fast) ease;
 }
+.sky-exhibit.is-dirty { border-color: var(--accent); }
 .sky-exhibit-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 6px 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -567,6 +680,7 @@ body {
   background: var(--surface);
   border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  transition: border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out);
 }
 .sky-ask.is-answered { border-left-color: var(--ok); }
 .sky-ask-title {
@@ -579,23 +693,21 @@ body {
   justify-content: space-between;
   gap: 8px;
 }
-.sky-ask-opts {
-  display: grid;
-  gap: 6px;
-}
+.sky-ask-opts { display: grid; gap: 6px; }
 .sky-opt {
   display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  padding: 8px 11px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
   background: var(--canvas);
   cursor: pointer;
   font-size: 13.5px;
   color: var(--ink-soft);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-micro) var(--ease-press);
 }
+.sky-opt:active { transform: scale(0.99); }
 .sky-opt:hover { border-color: var(--line-strong); color: var(--ink); }
 .sky-opt.is-selected {
   border-color: var(--accent);
@@ -603,7 +715,29 @@ body {
   color: var(--ink);
   font-weight: 500;
 }
-.sky-opt input { margin-top: 3px; accent-color: var(--accent); }
+.sky-opt input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.sky-opt-box {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--canvas);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.sky-opt[data-multi="true"] .sky-opt-box { border-radius: 4px; }
+.sky-opt.is-selected .sky-opt-box {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 .sky-ask-note {
   margin-top: 8px;
   width: 100%;
@@ -614,7 +748,9 @@ body {
   font-size: 13px;
   padding: 7px 10px;
   border-radius: var(--radius-sm);
+  transition: border-color var(--dur-micro) ease;
 }
+.sky-ask-note:focus { outline: none; border-color: var(--accent); }
 
 /* --- Causal Sandbox & 3D Cutaway Lab --- */
 .sky-sandbox {
@@ -626,7 +762,7 @@ body {
 .sky-chapters {
   display: flex;
   gap: 6px;
-  padding: 12px 16px;
+  padding: 11px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
@@ -642,8 +778,9 @@ body {
   border-radius: var(--radius-sm);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-micro) var(--ease-press);
 }
+.sky-chap-btn:hover { border-color: var(--line-strong); color: var(--ink); }
 .sky-chap-btn.is-active {
   background: var(--accent);
   border-color: var(--accent);
@@ -655,11 +792,11 @@ body {
   color: var(--muted);
   border-bottom: 1px solid var(--line);
   background: var(--bg);
+  transition: opacity var(--dur-fast) ease;
 }
 .sky-sb-grid {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.15fr);
-  gap: 0;
 }
 .sky-sb-left {
   padding: 20px;
@@ -675,25 +812,11 @@ body {
   gap: 16px;
   background: var(--bg);
 }
-.sky-slider-row { display: grid; gap: 6px; }
-.sky-slider-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 13.5px;
-}
-.sky-slider-val {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--ink);
-}
+.sky-slider-row { display: grid; gap: 5px; }
+.sky-slider-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 13.5px; }
+.sky-slider-val { font-family: var(--font-mono); font-weight: 600; color: var(--ink); min-width: 56px; text-align: right; }
 .sky-slider-note { font-size: 12px; color: var(--muted); }
-.sky-range {
-  width: 100%;
-  accent-color: var(--accent);
-  cursor: pointer;
-  height: 22px;
-}
+.sky-range { width: 100%; accent-color: var(--accent); cursor: pointer; height: 22px; }
 .sky-readouts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -719,14 +842,17 @@ body {
   height: 5px;
   background: var(--surface-strong);
   border-radius: 3px;
-  position: relative;
   overflow: hidden;
 }
+/* GPU-composited scaleX bar (zero layout reflow!) */
 .sky-readout-fill {
+  width: 100%;
   height: 100%;
   background: var(--accent);
   border-radius: 3px;
-  transition: width 120ms ease, background-color 150ms ease;
+  transform-origin: left center;
+  transform: scaleX(0.5);
+  transition: transform var(--dur-micro) var(--ease-out), background-color var(--dur-fast) ease;
 }
 .sky-readout[data-state="ok"] .sky-readout-fill { background: var(--ok); }
 .sky-readout[data-state="warn"] .sky-readout-fill { background: var(--warn); }
@@ -736,6 +862,7 @@ body {
   border-radius: var(--radius-sm);
   border-left: 3px solid var(--ok);
   background: var(--ok-soft);
+  transition: border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out);
 }
 .sky-verdict-live[data-tone="warn"] { border-left-color: var(--warn); background: var(--warn-soft); }
 .sky-verdict-live[data-tone="danger"] { border-left-color: var(--danger); background: var(--danger-soft); }
@@ -789,15 +916,12 @@ body {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 18px;
 }
-.sky-step-item {
-  padding: 16px 0 0;
-  border-top: 2px solid var(--line-strong);
-}
+.sky-step-item { padding: 16px 0 0; border-top: 2px solid var(--line-strong); }
 .sky-step-idx { font-family: var(--font-mono); font-size: 12px; color: var(--accent); font-weight: 600; }
 .sky-step-title { margin-top: 6px; font-size: 15px; font-weight: 600; color: var(--ink); }
 .sky-step-detail { margin-top: 5px; font-size: 13.5px; color: var(--muted); }
 
-/* --- Commenting & Floating Respond Bar --- */
+/* --- Inline Comments (Reversible & Non-Blocking) --- */
 .sky-comment-trigger {
   appearance: none;
   border: 0;
@@ -805,16 +929,36 @@ body {
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
-  padding: 2px 6px;
-  border-radius: 3px;
-  opacity: 0.72;
+  padding: 3px 7px;
+  border-radius: 4px;
+  opacity: 0.65;
+  transition: opacity var(--dur-micro) ease, background-color var(--dur-micro) ease, color var(--dur-micro) ease;
 }
 .sky-comment-trigger:hover { opacity: 1; background: var(--surface); color: var(--ink); }
+.sky-comment-pill {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  animation: skyPopIn var(--dur-fast) var(--ease-spring);
+}
+@keyframes skyPopIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* --- Floating Respond Bar (Fluid Rise/Dismiss) --- */
 .sky-float-bar {
   position: fixed;
   left: 50%;
   bottom: 18px;
-  transform: translateX(-50%);
   z-index: 50;
   display: flex;
   align-items: center;
@@ -825,19 +969,38 @@ body {
   border-radius: 999px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
   max-width: calc(100vw - 24px);
+  transform: translate3d(-50%, 0, 0);
+  opacity: 1;
+  transition: transform var(--dur-base) var(--ease-spring), opacity var(--dur-fast) var(--ease-out);
+}
+.sky-float-bar.is-hidden {
+  transform: translate3d(-50%, 24px, 0);
+  opacity: 0;
+  pointer-events: none;
 }
 .sky-float-status { font-size: 13px; color: var(--ink-soft); white-space: nowrap; }
+
+/* --- Respond Modal (Smooth Origin Fade+Scale) --- */
 .sky-drawer-mask {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(0, 0, 0, 0.38);
-  display: none;
+  background: rgba(0, 0, 0, 0.36);
+  display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), visibility 0s linear var(--dur-fast);
 }
-.sky-drawer-mask.is-open { display: flex; }
+.sky-drawer-mask.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--dur-fast) var(--ease-out), visibility 0s;
+}
 .sky-drawer {
   width: min(560px, 100%);
   max-height: 85vh;
@@ -846,8 +1009,11 @@ body {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   padding: 22px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.22);
+  transform: translateY(10px) scale(0.97);
+  transition: transform var(--dur-base) var(--ease-spring);
 }
+.sky-drawer-mask.is-open .sky-drawer { transform: translateY(0) scale(1); }
 .sky-drawer h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 20px; }
 .sky-drawer pre {
   background: var(--surface);
@@ -867,23 +1033,40 @@ body {
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* --- Calm Toast (Supports Undo action!) --- */
 .sky-toast {
   position: fixed;
-  top: 62px;
+  top: 60px;
   right: 20px;
   z-index: 90;
-  padding: 9px 14px;
+  padding: 8px 14px;
   border-radius: var(--radius-sm);
   background: var(--ink);
   color: var(--bg);
   font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   opacity: 0;
+  transform: translateY(-6px) scale(0.98);
   pointer-events: none;
-  transition: opacity 180ms ease;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
 }
-.sky-toast.is-show { opacity: 1; }
+.sky-toast.is-show { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+.sky-toast-undo {
+  appearance: none;
+  border: 0;
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
 
-/* --- 16:9 Presentation Deck Mode (Single Source!) --- */
+/* --- 16:9 Presentation Deck Mode (Directional Fluid Travel) --- */
 .sky-deck-nav { display: none; }
 body[data-view="deck"] .sky-main {
   max-width: 1120px;
@@ -894,20 +1077,27 @@ body[data-view="deck"] .sky-main {
   padding-bottom: 92px;
 }
 body[data-view="deck"] .sky-slide { display: none; }
-body[data-view="deck"] .sky-slide.is-current-slide {
-  display: block;
-  animation: skySlideIn 200ms ease;
+body[data-view="deck"] .sky-slide.is-current-slide { display: block; }
+body[data-view="deck"] .sky-slide.is-enter-next {
+  animation: skySlideNext var(--dur-base) var(--ease-spring);
 }
-@keyframes skySlideIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+body[data-view="deck"] .sky-slide.is-enter-prev {
+  animation: skySlidePrev var(--dur-base) var(--ease-spring);
+}
+@keyframes skySlideNext {
+  from { opacity: 0; transform: translate3d(24px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes skySlidePrev {
+  from { opacity: 0; transform: translate3d(-24px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 body[data-view="deck"] .sky-deck-nav {
   display: flex;
   position: fixed;
   left: 50%;
   bottom: 18px;
-  transform: translateX(-50%);
+  transform: translate3d(-50%, 0, 0);
   z-index: 55;
   align-items: center;
   gap: 10px;
@@ -918,14 +1108,18 @@ body[data-view="deck"] .sky-deck-nav {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
 body[data-view="deck"] .sky-float-bar { display: none; }
+/* GPU-composited scaleX Deck progress bar */
 .sky-deck-progress {
   position: fixed;
   top: 50px;
   left: 0;
+  width: 100%;
   height: 2px;
   background: var(--accent);
   z-index: 45;
-  transition: width 200ms ease;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform var(--dur-base) var(--ease-spring);
   display: none;
 }
 body[data-view="deck"] .sky-deck-progress { display: block; }
@@ -942,7 +1136,7 @@ body[data-view="deck"] .sky-deck-progress { display: block; }
 }
 
 @media print {
-  .sky-bar, .sky-float-bar, .sky-deck-nav, .sky-comment-trigger { display: none !important; }
+  .sky-bar, .sky-float-bar, .sky-deck-nav, .sky-comment-trigger, .sky-popover { display: none !important; }
   body { background: #fff; color: #000; }
   .sky-main { padding: 0; max-width: 100%; }
 }

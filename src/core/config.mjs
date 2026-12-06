@@ -53,11 +53,11 @@ export const MODE_META = {
 };
 
 export const REGISTER_META = {
-  auto: { id: 'auto', name: '自动按题材切换（推荐）', desc: '思想/方案用东方静奢，工程架构用瑞士网格，仪器诊断用 Rams 哑光。' },
-  editorial: { id: 'editorial', name: '东方静奢编辑', desc: '温润宣纸底色 + 精致中文衬线与瑞士留白，克莱因蓝/朱砂微点缀。' },
-  swiss: { id: 'swiss', name: '瑞士建筑网格', desc: '高对比 archival 纸白 + 纯正国际克莱因蓝 + 正交建筑制图比例。' },
-  rams: { id: 'rams', name: 'Dieter Rams 精密仪器', desc: '哑光石墨质感 + 实体刻度仪表 + 暖琥珀信号色，高密度零疲劳。' },
-  daylight: { id: 'daylight', name: 'Apple 纯净原生', desc: '极净浅灰白面 + 0.5px 光学细线 + 克制现代排印，适合日常轻快工具。' },
+  auto: { id: 'auto', name: '自动按题材切换（推荐）', short: '自动', desc: '思想/方案用东方静奢，工程架构用瑞士网格，仪器诊断用精密仪器。' },
+  editorial: { id: 'editorial', name: '东方静奢编辑', short: '东方静奢', desc: '温润宣纸底色 + 精致中文衬线与瑞士留白，克莱因蓝/朱砂微点缀。' },
+  swiss: { id: 'swiss', name: '瑞士建筑网格', short: '瑞士网格', desc: '高对比 archival 纸白 + 纯正国际克莱因蓝 + 正交建筑制图比例。' },
+  rams: { id: 'rams', name: 'Dieter Rams 精密仪器', short: '精密仪器', desc: '哑光石墨质感 + 实体刻度仪表 + 暖琥珀信号色，高密度零疲劳。' },
+  daylight: { id: 'daylight', name: 'Apple 纯净原生', short: '纯净原生', desc: '极净浅灰白面 + 0.5px 光学细线 + 克制现代排印，适合日常轻快工具。' },
 };
 
 export const DEFAULT_CONFIG = {

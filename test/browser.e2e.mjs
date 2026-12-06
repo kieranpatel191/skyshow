@@ -58,15 +58,20 @@ async function main() {
       assert.equal(audit.interactions.themeToggled, true, `${id}: theme toggle failed`);
       assert.equal(audit.interactions.deckEntered, true, `${id}: deck toggle failed`);
       if (id.includes('payment')) {
+        assert.equal(audit.interactions.topologyToggleOff, true, 'Second click on topology node must cleanly toggle off');
         assert.ok(audit.interactions.topologyActiveNodes >= 2, 'Topology replay must activate nodes');
       }
       if (id.includes('espresso')) {
         assert.equal(audit.interactions.sandboxReactive, true, 'Sandbox slider must recompute live output');
         assert.equal(audit.desktop.canvasCount, 1, '3D cutaway canvas must render');
+        assert.ok(audit.interactions.frameMedianMs <= 34, `Sandbox frame pacing degraded: ${audit.interactions.frameMedianMs}ms`);
       }
       if (id.includes('decision-plan')) {
         assert.ok(audit.interactions.askAnswered >= 1, 'Plan ask selection must mark answered');
+        assert.equal(audit.interactions.schemaRevertWorks, true, 'Schema edit + revert must work cleanly');
       }
+      assert.equal(audit.interactions.popoverTogglesCleanly, true, `${id}: Appearance popover must open & toggle off`);
+      assert.ok((audit.interactions.cls ?? 0) <= 0.05, `${id}: Unexpected layout shift CLS=${audit.interactions.cls}`);
       results.push({ id, ok: audit.ok, desktopOverflow: audit.desktop.overflow, mobileOverflow: audit.mobile.overflow, interactions: audit.interactions });
     }
 
@@ -82,39 +87,63 @@ async function main() {
     assert.equal(selfAudit.ok, true, `Self-arch L3 audit failed: ${JSON.stringify(selfAudit)}`);
     results.push({ id: '06-skyshow-self-arch', ok: selfAudit.ok, desktopOverflow: selfAudit.desktop.overflow, mobileOverflow: selfAudit.mobile.overflow });
 
-    // Audit Studio Workbench UI + live preference save + live Respond bridge end-to-end
-    const studioCheck = await withHeadlessChrome(async ({ evalJs, navigate, setViewport, screenshot }) => {
+    // Audit Studio Workbench UI + ZERO-button instant auto-save + reduced-motion + Respond bridge
+    const studioCheck = await withHeadlessChrome(async ({ send, evalJs, navigate, setViewport, screenshot }) => {
       await setViewport(1440, 900, 2);
       await navigate(`${studio.url}/`);
       await screenshot(path.join(SHOTS_DIR, 'studio-works.png'));
 
-      // Open Settings tab, switch preferredMode to 'plan', save
+      // Open Settings tab, click mode card ONCE -> verify INSTANT auto-save (no Save button!)
       const savedPref = await evalJs(`(async () => {
         document.querySelector('[data-tab="settings"]').click();
         await new Promise(r => setTimeout(r, 150));
         document.querySelector('[data-pick-mode="plan"]').click();
-        document.getElementById('saveCfgBtn').click();
-        await new Promise(r => setTimeout(r, 250));
+        await new Promise(r => setTimeout(r, 300));
         const res = await fetch('/api/config').then(r => r.json());
-        return res.config.preferredMode;
+        return { mode: res.config.preferredMode, hasSaveBtn: Boolean(document.getElementById('saveCfgBtn')) };
       })()`);
       await screenshot(path.join(SHOTS_DIR, 'studio-settings.png'));
 
-      // Navigate to 03-feature-decision-plan, select option, click Send to AI, verify it lands in /api/feedback
+      // Emulate OS prefers-reduced-motion: reduce and verify CSS transition collapses cleanly
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await navigate(`${studio.url}/works/04-espresso-causal-lab.html`);
+      const reducedMotionOk = await evalJs(`(() => {
+        const dur = getComputedStyle(document.body).transitionDuration;
+        return parseFloat(dur) <= 0.001 && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      })()`);
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+
+      // Navigate to 03-feature-decision-plan, select option, add & undo comment, then send Respond
       await navigate(`${studio.url}/works/03-feature-decision-plan.html`);
-      const sentCount = await evalJs(`(async () => {
+      const sentStats = await evalJs(`(async () => {
         document.querySelector('.sky-opt input').click();
+        // Test inline comment + remove + Undo
+        document.querySelector('[data-comment-target]')?.click();
+        const inp = document.querySelector('.sky-inline-comment-box input');
+        inp.value = '把默认重试改成 2 次';
+        document.querySelector('[data-save-cmt]').click();
+        const added = document.querySelectorAll('.sky-comment-pill').length;
+        document.querySelector('.sky-comment-pill button').click(); // remove
+        const removed = document.querySelectorAll('.sky-comment-pill').length;
+        document.querySelector('.sky-toast-undo')?.click(); // undo!
+        const restored = document.querySelectorAll('.sky-comment-pill').length;
+
         document.querySelector('[data-open-respond]').click();
         document.querySelector('[data-send-respond]').click();
-        await new Promise(r => setTimeout(r, 350));
+        await new Promise(r => setTimeout(r, 500));
         const fb = await fetch('/api/feedback').then(r => r.json());
-        return fb.feedback.length;
+        return { added, removed, restored, sentCount: fb.feedback.length };
       })()`);
-      return { savedPref, sentCount };
+      return { savedPref, reducedMotionOk, sentStats };
     });
 
-    assert.equal(studioCheck.savedPref, 'plan', 'Studio preference save failed');
-    assert.equal(studioCheck.sentCount, 1, 'Live browser Respond -> Studio webhook roundtrip failed');
+    assert.equal(studioCheck.savedPref.mode, 'plan', 'Studio instant auto-save failed');
+    assert.equal(studioCheck.savedPref.hasSaveBtn, false, 'Studio must not require a manual Save button');
+    assert.equal(studioCheck.reducedMotionOk, true, 'prefers-reduced-motion: reduce must collapse transitions');
+    assert.equal(studioCheck.sentStats.added, 1);
+    assert.equal(studioCheck.sentStats.removed, 0);
+    assert.equal(studioCheck.sentStats.restored, 1, 'Undo comment removal must restore cleanly');
+    assert.equal(studioCheck.sentStats.sentCount, 1, 'Live browser Respond -> Studio webhook roundtrip failed');
 
     console.log(JSON.stringify({ ok: true, L3_chrome_verified: true, results, studioCheck, shotsDir: SHOTS_DIR }, null, 2));
   } finally {

@@ -1,38 +1,120 @@
-/* SkyShow Zero-Dependency Interactive Client Runtime */
+/* SkyShow Zero-Dependency Fluid Interactive Client Runtime */
 const META = window.__SKYSHOW__ || {};
+const reduceMotionMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+const prefersReducedMotion = () => Boolean(reduceMotionMQ?.matches);
+
 const state = {
   view: document.body.dataset.view || 'read',
   slideIdx: 0,
   decisions: {},
   notes: {},
   comments: [],
+  lastRemovedComment: null,
   sandboxSnapshots: {},
   respondState: 'IDLE',
 };
 
 const toastEl = document.querySelector('[data-toast]');
 let toastTimer = null;
-function showToast(msg) {
+function showToast(msg, undoAction = null) {
   if (!toastEl) return;
-  toastEl.textContent = msg;
+  toastEl.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = msg;
+  toastEl.appendChild(span);
+  if (undoAction) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sky-toast-undo';
+    btn.textContent = '撤销';
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      toastEl.classList.remove('is-show');
+      undoAction();
+    });
+    toastEl.appendChild(btn);
+  }
   toastEl.classList.add('is-show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('is-show'), 2800);
+  toastTimer = setTimeout(() => toastEl.classList.remove('is-show'), undoAction ? 4200 : 2600);
 }
 
-/* --- 1. Register, Theme & View (Read <-> 16:9 Deck) --- */
+/* --- 0. Sliding Segmented Pill Controller --- */
+function syncSegmented(seg, animate = true) {
+  const thumb = seg.querySelector('[data-seg-thumb]');
+  const active = seg.querySelector('button[aria-pressed="true"], button.active');
+  if (!thumb || !active) return;
+  if (!animate) thumb.style.transition = 'none';
+  thumb.style.width = `${active.offsetWidth}px`;
+  thumb.style.transform = `translate3d(${active.offsetLeft}px, 0, 0)`;
+  if (!animate) {
+    thumb.getBoundingClientRect();
+    thumb.style.transition = '';
+  }
+}
+document.querySelectorAll('[data-seg]').forEach((seg) => {
+  requestAnimationFrame(() => syncSegmented(seg, false));
+  window.addEventListener('resize', () => syncSegmented(seg, false), { passive: true });
+});
+
+/* --- 1. Appearance Popover (Visual Swatches + Dark/Light, Toggle-On/Off) --- */
+const appToggle = document.querySelector('[data-appearance-toggle]');
+const appPopover = document.querySelector('[data-appearance-popover]');
+function setPopoverOpen(open) {
+  if (!appPopover || !appToggle) return;
+  appPopover.classList.toggle('is-open', open);
+  appToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+appToggle?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setPopoverOpen(!appPopover.classList.contains('is-open'));
+});
+document.addEventListener('click', (e) => {
+  if (appPopover?.classList.contains('is-open') && !appPopover.contains(e.target) && e.target !== appToggle) {
+    setPopoverOpen(false);
+  }
+});
+
+document.querySelectorAll('[data-pick-register]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const reg = btn.dataset.pickRegister;
+    document.documentElement.dataset.register = reg;
+    document.querySelectorAll('[data-pick-register]').forEach((b) =>
+      b.classList.toggle('is-selected', b.dataset.pickRegister === reg)
+    );
+  });
+});
+
+const themeBtn = document.querySelector('[data-theme-toggle]');
+themeBtn?.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  themeBtn.setAttribute('aria-pressed', next === 'dark' ? 'true' : 'false');
+  themeBtn.textContent = next === 'dark' ? '已开启' : '浅色纸面';
+});
+
+/* --- 2. View Switch (Read <-> 16:9 Directional Deck) --- */
 const slides = [...document.querySelectorAll('.sky-slide')];
 const deckCounter = document.querySelector('[data-deck-counter]');
 const deckProgress = document.querySelector('[data-deck-progress]');
 
-function syncDeck() {
+function syncDeck(dir = 0) {
   if (!slides.length) return;
-  state.slideIdx = Math.max(0, Math.min(slides.length - 1, state.slideIdx));
-  slides.forEach((el, i) => el.classList.toggle('is-current-slide', i === state.slideIdx));
+  const clamped = Math.max(0, Math.min(slides.length - 1, state.slideIdx));
+  state.slideIdx = clamped;
+  slides.forEach((el, i) => {
+    el.classList.remove('is-enter-next', 'is-enter-prev');
+    const isCur = i === state.slideIdx;
+    el.classList.toggle('is-current-slide', isCur);
+    if (isCur && dir !== 0 && !prefersReducedMotion()) {
+      void el.offsetWidth;
+      el.classList.add(dir > 0 ? 'is-enter-next' : 'is-enter-prev');
+    }
+  });
   if (deckCounter) deckCounter.textContent = `${state.slideIdx + 1} / ${slides.length}`;
   if (deckProgress) {
-    const pct = slides.length > 1 ? ((state.slideIdx + 1) / slides.length) * 100 : 100;
-    deckProgress.style.width = `${pct.toFixed(1)}%`;
+    const ratio = slides.length > 1 ? (state.slideIdx + 1) / slides.length : 1;
+    deckProgress.style.transform = `scaleX(${ratio.toFixed(4)})`;
   }
 }
 
@@ -42,8 +124,9 @@ function setView(v) {
   document.querySelectorAll('[data-view-btn]').forEach((btn) => {
     btn.setAttribute('aria-pressed', btn.dataset.viewBtn === state.view ? 'true' : 'false');
   });
+  document.querySelectorAll('[data-seg]').forEach((seg) => syncSegmented(seg, true));
   if (state.view === 'deck') {
-    syncDeck();
+    syncDeck(0);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
@@ -52,46 +135,42 @@ document.querySelectorAll('[data-view-btn]').forEach((btn) => {
   btn.addEventListener('click', () => setView(btn.dataset.viewBtn));
 });
 document.querySelector('[data-deck-prev]')?.addEventListener('click', () => {
-  state.slideIdx--;
-  syncDeck();
+  if (state.slideIdx > 0) {
+    state.slideIdx--;
+    syncDeck(-1);
+  }
 });
 document.querySelector('[data-deck-next]')?.addEventListener('click', () => {
-  state.slideIdx++;
-  syncDeck();
+  if (state.slideIdx < slides.length - 1) {
+    state.slideIdx++;
+    syncDeck(1);
+  }
 });
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (appPopover?.classList.contains('is-open')) { setPopoverOpen(false); return; }
+    const modal = document.querySelector('[data-respond-modal]');
+    if (modal?.classList.contains('is-open')) { modal.classList.remove('is-open'); return; }
+    const openCmt = document.querySelector('.sky-inline-comment-box');
+    if (openCmt) { openCmt.remove(); return; }
+    if (state.view === 'deck') { setView('read'); return; }
+  }
   if (state.view !== 'deck') return;
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
     e.preventDefault();
-    state.slideIdx++;
-    syncDeck();
+    if (state.slideIdx < slides.length - 1) { state.slideIdx++; syncDeck(1); }
   } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
     e.preventDefault();
-    state.slideIdx--;
-    syncDeck();
-  } else if (e.key === 'Escape') {
-    setView('read');
+    if (state.slideIdx > 0) { state.slideIdx--; syncDeck(-1); }
   }
 });
 
-const regSelect = document.querySelector('[data-register-select]');
-regSelect?.addEventListener('change', () => {
-  document.documentElement.dataset.register = regSelect.value;
-});
+if (state.view === 'deck') syncDeck(0);
 
-const themeBtn = document.querySelector('[data-theme-toggle]');
-themeBtn?.addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  themeBtn.textContent = next === 'dark' ? '浅色纸面' : '深色仪器';
-});
-
-if (state.view === 'deck') syncDeck();
-
-/* --- 2. Topology Interactive Graph + Reachability + Step Replay --- */
+/* --- 3. Topology Graph + Toggle-Off Click + Smooth Collapsible Inspector --- */
 document.querySelectorAll('[data-topology]').forEach((wrap) => {
   let data;
   try {
@@ -102,13 +181,28 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   const nodesMap = new Map((data.nodes || []).map((n) => [n.id, n]));
   const edges = data.edges || [];
   const steps = data.steps || [];
+  const inspectorWrap = wrap.querySelector('[data-topo-inspector-wrap]');
   const inspector = wrap.querySelector('[data-topo-inspector]');
+  const resetBtn = wrap.querySelector('[data-topo-reset]');
   const nodeEls = [...wrap.querySelectorAll('.sky-node')];
   const edgeEls = [...wrap.querySelectorAll('.sky-edge')];
   const stepBtns = [...wrap.querySelectorAll('[data-topo-step]')];
   const playBtn = wrap.querySelector('[data-topo-play]');
   let stepIdx = -1;
+  let focusedNodeId = null;
   let playTimer = null;
+
+  function setInspector(html) {
+    if (!inspector || !inspectorWrap) return;
+    if (html) {
+      inspector.innerHTML = html;
+      inspectorWrap.classList.remove('is-closed');
+      resetBtn?.classList.remove('is-hidden');
+    } else {
+      inspectorWrap.classList.add('is-closed');
+      resetBtn?.classList.add('is-hidden');
+    }
+  }
 
   function stopPlay() {
     if (playTimer) {
@@ -121,19 +215,24 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   function resetAll() {
     stopPlay();
     stepIdx = -1;
+    focusedNodeId = null;
     nodeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
     edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
     stepBtns.forEach((b) => b.classList.remove('is-current'));
-    if (inspector) {
-      inspector.innerHTML = '<span>全景模式：点击任意节点查看上下游可达链路，或点击「回放」单步推演。</span>';
-    }
+    setInspector(null);
   }
 
   function highlightNode(nodeId) {
+    // Second click on same node toggles cleanly back to panorama!
+    if (focusedNodeId === nodeId) {
+      resetAll();
+      return;
+    }
     stopPlay();
     stepIdx = -1;
+    focusedNodeId = nodeId;
     stepBtns.forEach((b) => b.classList.remove('is-current'));
-    // BFS upstream and downstream
+
     const reachable = new Set([nodeId]);
     const activeEdges = new Set();
     const walk = (dir) => {
@@ -170,15 +269,23 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     });
 
     const node = nodesMap.get(nodeId);
-    if (inspector && node) {
+    if (node) {
       const refHtml = node.ref ? `<span class="sky-ref-chip">${node.ref}</span>` : '';
-      inspector.innerHTML = `<span><strong>${node.label}</strong>（${node.group || '核心'}）· ${node.detail || '已高亮上下游可达节点共 ' + reachable.size + ' 个'}</span>${refHtml}`;
+      setInspector(
+        `<span><strong>${node.label}</strong>（${node.group || '核心'}）· ${node.detail || '关联节点共 ' + reachable.size + ' 个'}</span>${refHtml}`
+      );
     }
   }
 
-  function applyStep(idx) {
+  function applyStep(idx, allowToggleOff = false) {
     if (!steps.length) return;
-    stepIdx = ((idx % steps.length) + steps.length) % steps.length;
+    const nextIdx = ((idx % steps.length) + steps.length) % steps.length;
+    if (allowToggleOff && stepIdx === nextIdx) {
+      resetAll();
+      return;
+    }
+    focusedNodeId = null;
+    stepIdx = nextIdx;
     const st = steps[stepIdx];
     const activeSet = new Set(st.active || []);
     const activeEdge = st.edge || '';
@@ -189,14 +296,14 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       el.classList.toggle('is-dim', activeSet.size > 0 && !activeSet.has(id));
     });
     edgeEls.forEach((el) => {
-      const match = activeEdge ? el.dataset.edge === activeEdge : (activeSet.has(el.dataset.from) && activeSet.has(el.dataset.to));
+      const match = activeEdge
+        ? el.dataset.edge === activeEdge
+        : (activeSet.has(el.dataset.from) && activeSet.has(el.dataset.to));
       el.classList.toggle('is-active', match);
       el.classList.toggle('is-dim', !match);
     });
     stepBtns.forEach((b, i) => b.classList.toggle('is-current', i === stepIdx));
-    if (inspector) {
-      inspector.innerHTML = `<span><strong>步骤 ${stepIdx + 1}/${steps.length} · ${st.title}</strong> — ${st.note || ''}</span>`;
-    }
+    setInspector(`<span><strong>${stepIdx + 1}/${steps.length} · ${st.title}</strong> — ${st.note || ''}</span>`);
   }
 
   nodeEls.forEach((el) => {
@@ -209,10 +316,12 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     });
   });
 
-  stepBtns.forEach((b) => b.addEventListener('click', () => {
-    stopPlay();
-    applyStep(Number(b.dataset.topoStep));
-  }));
+  stepBtns.forEach((b) =>
+    b.addEventListener('click', () => {
+      stopPlay();
+      applyStep(Number(b.dataset.topoStep), true);
+    })
+  );
   wrap.querySelector('[data-topo-prev]')?.addEventListener('click', () => {
     stopPlay();
     applyStep(stepIdx <= 0 ? steps.length - 1 : stepIdx - 1);
@@ -221,7 +330,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     stopPlay();
     applyStep(stepIdx + 1);
   });
-  wrap.querySelector('[data-topo-reset]')?.addEventListener('click', resetAll);
+  resetBtn?.addEventListener('click', resetAll);
   playBtn?.addEventListener('click', () => {
     if (playTimer) {
       stopPlay();
@@ -240,7 +349,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   });
 });
 
-/* --- 3. Plan Tree Collapse / Expand --- */
+/* --- 4. Plan Tree Smooth Disclosure & Reversible Schema Editing --- */
 document.querySelectorAll('[data-claim-toggle]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const claim = btn.closest('.sky-claim');
@@ -250,35 +359,65 @@ document.querySelectorAll('[data-claim-toggle]').forEach((btn) => {
     btn.setAttribute('aria-expanded', next ? 'false' : 'true');
   });
 });
-document.querySelectorAll('[data-plan-expand-all]').forEach((btn) => {
+
+document.querySelectorAll('[data-plan-toggle-all]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const root = document.querySelector(`[data-plan-root="${btn.dataset.planExpandAll}"]`);
-    root?.querySelectorAll('.sky-claim').forEach((c) => c.classList.remove('is-collapsed'));
-  });
-});
-document.querySelectorAll('[data-plan-collapse-deep]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const root = document.querySelector(`[data-plan-root="${btn.dataset.planCollapseDeep}"]`);
+    const root = document.querySelector(`[data-plan-root="${btn.dataset.planToggleAll}"]`);
+    const expanded = btn.dataset.expanded === 'true';
+    const next = !expanded;
+    btn.dataset.expanded = String(next);
+    btn.textContent = next ? '收起细节' : '展开全部';
     root?.querySelectorAll('.sky-claim').forEach((c) => {
-      c.classList.toggle('is-collapsed', Number(c.dataset.depth) >= 1);
+      const shouldCollapse = !next && Number(c.dataset.depth) >= 2;
+      c.classList.toggle('is-collapsed', shouldCollapse);
+      c.querySelector(':scope > .sky-claim-head [data-claim-toggle]')?.setAttribute(
+        'aria-expanded',
+        shouldCollapse ? 'false' : 'true'
+      );
     });
   });
 });
 
-/* --- 4. Bidirectional Decisions, Schema Edits, Comments & Respond FSM --- */
+function syncSchemaDirty(ta) {
+  const dirty = ta.value.trim() !== (ta.dataset.schemaOrig || '').trim();
+  const wrap = ta.closest('[data-schema-wrap]');
+  if (!wrap) return dirty;
+  wrap.classList.toggle('is-dirty', dirty);
+  const st = wrap.querySelector('[data-schema-status]');
+  const rev = wrap.querySelector('[data-schema-revert]');
+  if (st) st.textContent = dirty ? '已修改' : '可直接修改';
+  if (rev) rev.classList.toggle('is-hidden', !dirty);
+  return dirty;
+}
+
+document.querySelectorAll('[data-schema-revert]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const ta = document.querySelector(`[data-schema-id="${btn.dataset.schemaRevert}"]`);
+    if (!ta) return;
+    ta.value = ta.dataset.schemaOrig || '';
+    syncSchemaDirty(ta);
+    updateRespondCounters();
+    showToast('已恢复为原始结构');
+  });
+});
+
+/* --- 5. Bidirectional Decisions, Undoable Comments & Respond FSM --- */
 const askCards = [...document.querySelectorAll('.sky-ask')];
 const floatBar = document.querySelector('[data-float-bar]');
 const floatStatus = document.querySelector('[data-float-status]');
 const respondBadge = document.querySelector('[data-respond-badge]');
+const topRespondBtn = document.querySelector('.sky-bar [data-open-respond]');
+const topRespondLabel = document.querySelector('[data-respond-label]');
 
 function countSchemaEdits() {
   let n = 0;
   document.querySelectorAll('.sky-schema-edit').forEach((ta) => {
-    if (ta.value.trim() !== (ta.dataset.schemaOrig || '').trim()) n++;
+    if (syncSchemaDirty(ta)) n++;
   });
   return n;
 }
 
+let prevSignalCount = -1;
 function updateRespondCounters() {
   const totalAsks = askCards.length;
   let answered = 0;
@@ -289,24 +428,37 @@ function updateRespondCounters() {
     if (done) answered++;
     card.classList.toggle('is-answered', done);
     const chip = card.querySelector('[data-ask-state]');
-    if (chip) chip.textContent = done ? '已选' : '未选择';
+    if (chip) chip.textContent = done ? '已选' : '待选';
   });
 
   const edits = countSchemaEdits();
   const totalSignals = answered + state.comments.length + edits;
+
   if (respondBadge) {
     respondBadge.textContent = String(totalSignals);
     respondBadge.style.display = totalSignals > 0 ? 'inline-flex' : 'none';
+    if (prevSignalCount !== -1 && totalSignals !== prevSignalCount && !prefersReducedMotion()) {
+      respondBadge.classList.add('is-bump');
+      setTimeout(() => respondBadge.classList.remove('is-bump'), 180);
+    }
   }
+  prevSignalCount = totalSignals;
+
+  if (topRespondBtn && topRespondLabel) {
+    const emphasize = totalAsks > 0 || totalSignals > 0;
+    topRespondBtn.classList.toggle('sky-btn-primary', emphasize);
+    topRespondBtn.classList.toggle('sky-btn-ghost', !emphasize);
+    topRespondLabel.textContent = emphasize ? '回传 AI' : '批注';
+  }
+
   if (floatBar) {
-    if (totalAsks > 0 || totalSignals > 0) {
-      floatBar.style.display = 'flex';
-      const remaining = Math.max(0, totalAsks - answered);
-      if (floatStatus) {
-        if (remaining > 0) floatStatus.textContent = `待拍板 ${remaining} / ${totalAsks} 项`;
-        else if (totalAsks > 0) floatStatus.textContent = `已全部拍板（${answered} 项${state.comments.length ? ' · ' + state.comments.length + ' 条批注' : ''}）`;
-        else floatStatus.textContent = `已收集 ${totalSignals} 条批注与修改`;
-      }
+    const shouldShow = totalAsks > 0 || totalSignals > 0;
+    floatBar.classList.toggle('is-hidden', !shouldShow);
+    const remaining = Math.max(0, totalAsks - answered);
+    if (floatStatus) {
+      if (remaining > 0) floatStatus.textContent = `还有 ${remaining} 项待拍板`;
+      else if (totalAsks > 0) floatStatus.textContent = `已全部拍板（${answered} 项${state.comments.length ? ' · ' + state.comments.length + ' 条批注' : ''}）`;
+      else if (totalSignals > 0) floatStatus.textContent = `已记录 ${totalSignals} 处批注与修改`;
     }
   }
 }
@@ -337,40 +489,76 @@ document.querySelectorAll('.sky-schema-edit').forEach((ta) => {
 document.querySelector('[data-next-ask]')?.addEventListener('click', () => {
   const next = askCards.find((c) => !c.classList.contains('is-answered')) || askCards[0];
   if (next) {
-    // Expand ancestor claims if collapsed
     let p = next.parentElement;
     while (p) {
-      if (p.classList?.contains('sky-claim')) p.classList.remove('is-collapsed');
+      if (p.classList?.contains('sky-claim')) {
+        p.classList.remove('is-collapsed');
+        p.querySelector(':scope > .sky-claim-head [data-claim-toggle]')?.setAttribute('aria-expanded', 'true');
+      }
       p = p.parentElement;
     }
-    next.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    next.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
   }
 });
 
-// Inline Comment Popover (non-blocking, zero native window.prompt)
+// Inline Commenting: visible where written, toggleable, removable with Undo!
+function renderCommentPill(host, item) {
+  const pill = document.createElement('div');
+  pill.className = 'sky-comment-pill';
+  pill.dataset.commentId = item.id;
+  const txt = document.createElement('span');
+  txt.textContent = item.text;
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'sky-comment-trigger';
+  del.textContent = '收回';
+  del.addEventListener('click', () => {
+    const idx = state.comments.findIndex((c) => c.id === item.id);
+    if (idx !== -1) {
+      const removed = state.comments.splice(idx, 1)[0];
+      pill.remove();
+      updateRespondCounters();
+      showToast('已收回这条批注', () => {
+        state.comments.splice(idx, 0, removed);
+        renderCommentPill(host, removed);
+        updateRespondCounters();
+      });
+    }
+  });
+  pill.appendChild(txt);
+  pill.appendChild(del);
+  host.appendChild(pill);
+}
+
 document.querySelectorAll('[data-comment-target]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.commentTarget || '页面区块';
     const host = btn.closest('.sky-section, .sky-claim') || btn.parentElement;
-    const existing = host.querySelector('.sky-inline-comment-box');
+    const existing = host.querySelector(':scope > .sky-inline-comment-box');
     if (existing) { existing.remove(); return; }
     const box = document.createElement('div');
     box.className = 'sky-inline-comment-box';
-    box.style.cssText = 'margin:8px 0;padding:10px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-sm);display:flex;gap:8px;align-items:center;';
-    box.innerHTML = `<input type="text" class="sky-ask-note" style="margin:0;flex:1;" placeholder="对「${target.replace(/"/g, '')}」写下批注或修改要求…" />
+    box.style.cssText = 'margin:8px 0;padding:10px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius-sm);display:flex;gap:8px;align-items:center;animation:skyPopIn var(--dur-fast) var(--ease-spring);';
+    box.innerHTML = `<input type="text" class="sky-ask-note" style="margin:0;flex:1;" placeholder="写下想法或修改建议（回车记录）" />
       <button type="button" class="sky-btn sky-btn-primary" data-save-cmt>记录</button>
-      <button type="button" class="sky-btn" data-cancel-cmt>取消</button>`;
+      <button type="button" class="sky-btn sky-btn-ghost" data-cancel-cmt>取消</button>`;
     host.appendChild(box);
     const input = box.querySelector('input');
     input.focus();
-    box.querySelector('[data-cancel-cmt]').addEventListener('click', () => box.remove());
-    box.querySelector('[data-save-cmt]').addEventListener('click', () => {
+    const save = () => {
       const text = input.value.trim();
-      if (!text) return;
-      state.comments.push({ target, text, at: new Date().toISOString() });
+      if (!text) { box.remove(); return; }
+      const item = { id: `c_${Date.now().toString(36)}`, target, text, at: new Date().toISOString() };
+      state.comments.push(item);
       box.remove();
+      renderCommentPill(host, item);
       updateRespondCounters();
-      showToast(`已记录批注（共 ${state.comments.length} 条）`);
+    };
+    box.querySelector('[data-cancel-cmt]').addEventListener('click', () => box.remove());
+    box.querySelector('[data-save-cmt]').addEventListener('click', save);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); save(); }
+      if (e.key === 'Escape') { e.preventDefault(); box.remove(); }
     });
   });
 });
@@ -388,11 +576,7 @@ function buildRespondPayload() {
   const schemaEdits = [];
   document.querySelectorAll('.sky-schema-edit').forEach((ta) => {
     if (ta.value.trim() !== (ta.dataset.schemaOrig || '').trim()) {
-      schemaEdits.push({
-        id: ta.dataset.schemaId,
-        before: ta.dataset.schemaOrig,
-        after: ta.value,
-      });
+      schemaEdits.push({ id: ta.dataset.schemaId, before: ta.dataset.schemaOrig, after: ta.value });
     }
   });
   const payload = {
@@ -405,35 +589,29 @@ function buildRespondPayload() {
     sandboxSnapshots: state.sandboxSnapshots,
   };
 
-  const lines = [`# SkyShow 回传决策 · ${payload.title}`, ''];
+  const lines = [`# SkyShow 回传 · ${payload.title}`, ''];
   if (decisions.length) {
-    lines.push('## 决策拍板');
+    lines.push('## 已选方案');
     for (const d of decisions) {
       const choice = d.selected.length ? d.selected.join(' / ') : '(未选择)';
-      lines.push(`- **${d.title}** [${d.id}]: ${choice}${d.note ? ` — 补充：${d.note}` : ''}`);
+      lines.push(`- **${d.title}**: ${choice}${d.note ? `（补充：${d.note}）` : ''}`);
     }
     lines.push('');
   }
   if (schemaEdits.length) {
-    lines.push('## Schema 修改');
-    for (const s of schemaEdits) {
-      lines.push(`- ${s.id}:\n\`\`\`\n${s.after}\n\`\`\``);
-    }
+    lines.push('## 数据结构修改');
+    for (const s of schemaEdits) lines.push(`\`\`\`\n${s.after}\n\`\`\``);
     lines.push('');
   }
   if (state.comments.length) {
     lines.push('## 页面批注');
-    for (const c of state.comments) {
-      lines.push(`- [${c.target}] ${c.text}`);
-    }
+    for (const c of state.comments) lines.push(`- [${c.target}] ${c.text}`);
     lines.push('');
   }
   const sbKeys = Object.keys(state.sandboxSnapshots);
   if (sbKeys.length) {
-    lines.push('## 实验沙盒当前参数快照');
-    for (const k of sbKeys) {
-      lines.push(`- ${k}: ${JSON.stringify(state.sandboxSnapshots[k])}`);
-    }
+    lines.push('## 沙盒参数');
+    for (const k of sbKeys) lines.push(`- ${k}: ${JSON.stringify(state.sandboxSnapshots[k])}`);
   }
   return { payload, markdown: lines.join('\n') };
 }
@@ -443,6 +621,7 @@ const previewEl = document.querySelector('[data-respond-preview]');
 
 document.querySelectorAll('[data-open-respond]').forEach((btn) => {
   btn.addEventListener('click', () => {
+    setPopoverOpen(false);
     const { markdown } = buildRespondPayload();
     if (previewEl) previewEl.textContent = markdown;
     modalMask?.classList.add('is-open');
@@ -473,10 +652,23 @@ async function copyTextSafe(text) {
   }
 }
 
-document.querySelector('[data-copy-respond]')?.addEventListener('click', async () => {
+function flashButtonDone(btn, doneText) {
+  if (!btn) return;
+  const orig = btn.textContent;
+  btn.classList.add('is-done');
+  btn.textContent = `✓ ${doneText}`;
+  setTimeout(() => {
+    btn.classList.remove('is-done');
+    btn.textContent = orig;
+  }, 1200);
+}
+
+const copyBtn = document.querySelector('[data-copy-respond]');
+copyBtn?.addEventListener('click', async () => {
   const { markdown } = buildRespondPayload();
   await copyTextSafe(markdown);
-  showToast('已复制结构化回执，粘贴回 AI 对话即可');
+  flashButtonDone(copyBtn, '已复制');
+  showToast('已复制，直接粘贴回对话即可');
 });
 
 document.querySelector('[data-download-respond]')?.addEventListener('click', () => {
@@ -487,10 +679,11 @@ document.querySelector('[data-download-respond]')?.addEventListener('click', () 
   a.download = `${payload.workId || 'skyshow'}.reply.json`;
   a.click();
   URL.revokeObjectURL(a.href);
-  showToast('已导出回执 JSON 文件');
+  showToast('已导出回执文件');
 });
 
-document.querySelector('[data-send-respond]')?.addEventListener('click', async () => {
+const sendBtn = document.querySelector('[data-send-respond]');
+sendBtn?.addEventListener('click', async () => {
   if (state.respondState === 'SUBMITTING') return;
   state.respondState = 'SUBMITTING';
   const { payload, markdown } = buildRespondPayload();
@@ -513,9 +706,10 @@ document.querySelector('[data-send-respond]')?.addEventListener('click', async (
       clearTimeout(timer);
       if (res.ok) {
         state.respondState = 'SENT_TO_BRIDGE';
-        modalMask?.classList.remove('is-open');
-        showToast('已直连回传至 SkyShow Studio & AI 队列');
-        setTimeout(() => { state.respondState = 'IDLE'; }, 300);
+        flashButtonDone(sendBtn, '已发送');
+        setTimeout(() => modalMask?.classList.remove('is-open'), 420);
+        showToast('已发回 AI，可回到对话继续');
+        setTimeout(() => { state.respondState = 'IDLE'; }, 500);
         return;
       }
     } catch {
@@ -523,56 +717,85 @@ document.querySelector('[data-send-respond]')?.addEventListener('click', async (
     }
   }
 
-  // Graceful offline fallback
   await copyTextSafe(markdown);
   state.respondState = 'FALLBACK_COPIED';
-  modalMask?.classList.remove('is-open');
-  showToast('离线模式：已自动复制结构化回执，直接粘贴给 AI 即可');
-  setTimeout(() => { state.respondState = 'IDLE'; }, 300);
+  flashButtonDone(sendBtn, '已复制');
+  setTimeout(() => modalMask?.classList.remove('is-open'), 420);
+  showToast('离线文件已自动复制回执，粘贴给 AI 即可');
+  setTimeout(() => { state.respondState = 'IDLE'; }, 500);
 });
 
 updateRespondCounters();
 
-/* --- 5. Zero-CDN 3D Isometric Cutaway Canvas Engine --- */
+/* --- 6. Zero-CDN 3D Isometric Cutaway Engine (Momentum + Idle Sleep) --- */
 function mount3DScene(container, getParams) {
   const canvas = container.querySelector('[data-scene3d-canvas]');
   if (!canvas) return null;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  let az = 0.65;
-  let el = 0.48;
+  const DEFAULT_AZ = 0.65;
+  const DEFAULT_EL = 0.48;
+  let az = DEFAULT_AZ;
+  let el = DEFAULT_EL;
+  let velAz = 0;
+  let velEl = 0;
   let exploded = false;
   let explodeFactor = 0;
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
   let tick = 0;
+  let inViewport = true;
+  let rafId = null;
 
   const cutBtn = container.querySelector('[data-3d-cutaway]');
+  const resetBtn = container.querySelector('[data-3d-reset]');
+
+  function syncResetVisibility() {
+    const modified = exploded || Math.abs(az - DEFAULT_AZ) > 0.04 || Math.abs(el - DEFAULT_EL) > 0.04;
+    resetBtn?.classList.toggle('is-hidden', !modified);
+  }
+
   cutBtn?.addEventListener('click', () => {
     exploded = !exploded;
     cutBtn.textContent = exploded ? '合拢装配' : '剖面展开';
+    syncResetVisibility();
+    ensureLoop();
   });
-  container.querySelector('[data-3d-reset]')?.addEventListener('click', () => {
-    az = 0.65;
-    el = 0.48;
+
+  resetBtn?.addEventListener('click', () => {
+    az = DEFAULT_AZ;
+    el = DEFAULT_EL;
+    velAz = 0;
+    velEl = 0;
     exploded = false;
     if (cutBtn) cutBtn.textContent = '剖面展开';
+    syncResetVisibility();
+    drawFrame(false);
   });
 
   canvas.addEventListener('pointerdown', (e) => {
     dragging = true;
+    velAz = 0;
+    velEl = 0;
     lastX = e.clientX;
     lastY = e.clientY;
     canvas.setPointerCapture?.(e.pointerId);
+    ensureLoop();
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!dragging) return;
-    az += (e.clientX - lastX) * 0.01;
-    el = Math.max(0.15, Math.min(1.15, el + (e.clientY - lastY) * 0.008));
+    const dx = (e.clientX - lastX) * 0.01;
+    const dy = (e.clientY - lastY) * 0.008;
+    az += dx;
+    el = Math.max(0.15, Math.min(1.15, el + dy));
+    velAz = dx * 0.7;
+    velEl = dy * 0.6;
     lastX = e.clientX;
     lastY = e.clientY;
+    syncResetVisibility();
+    if (prefersReducedMotion()) drawFrame(false);
   });
   const stopDrag = () => { dragging = false; };
   canvas.addEventListener('pointerup', stopDrag);
@@ -609,7 +832,6 @@ function mount3DScene(container, getParams) {
       ctx.lineWidth = 1;
       ctx.stroke();
     };
-    // Back/front face order based on azimuth quadrant
     poly([0, 1, 5, 4], fillLeft);
     poly([1, 2, 6, 5], fillRight);
     poly([2, 3, 7, 6], fillLeft);
@@ -617,11 +839,7 @@ function mount3DScene(container, getParams) {
     poly([4, 5, 6, 7], fillTop);
   }
 
-  function drawOnce() {
-    frame(false);
-  }
-
-  function frame(loop = true) {
+  function drawFrame(loop = true) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(260, Math.round(rect.width || 500));
@@ -635,7 +853,6 @@ function mount3DScene(container, getParams) {
 
     const style = getComputedStyle(document.documentElement);
     const ink = style.getPropertyValue('--ink').trim() || '#171614';
-    const muted = style.getPropertyValue('--muted').trim() || '#6B665D';
     const accent = style.getPropertyValue('--accent').trim() || '#1E3BA5';
     const okCol = style.getPropertyValue('--ok').trim() || '#1F6F54';
     const warnCol = style.getPropertyValue('--warn').trim() || '#A66318';
@@ -644,16 +861,25 @@ function mount3DScene(container, getParams) {
     const surfaceStrong = style.getPropertyValue('--surface-strong').trim() || '#E6E1D6';
     const lineCol = style.getPropertyValue('--line-strong').trim() || 'rgba(0,0,0,0.22)';
 
-    explodeFactor += ((exploded ? 1 : 0) - explodeFactor) * 0.12;
-    tick += 0.035;
+    const reduced = prefersReducedMotion();
+    if (!dragging && !reduced) {
+      az += velAz;
+      el = Math.max(0.15, Math.min(1.15, el + velEl));
+      velAz *= 0.9;
+      velEl *= 0.9;
+      if (Math.abs(velAz) < 0.0004) velAz = 0;
+      if (Math.abs(velEl) < 0.0004) velEl = 0;
+    }
+    const targetExp = exploded ? 1 : 0;
+    explodeFactor = reduced ? targetExp : explodeFactor + (targetExp - explodeFactor) * 0.14;
+    if (!reduced) tick += 0.032;
 
-    const params = getParams ? getParams() : { quality: 20, heat: 93, flow: 28 };
-    const cx = w * 0.48;
+    const params = getParams ? getParams() : { flowNorm: 0.55, heatNorm: 0.5, tone: 'ok' };
+    const cx = w * 0.46;
     const cy = h * 0.62;
     const sc = Math.min(w, h) * 0.25;
     const spread = explodeFactor * 0.55;
 
-    // Subtle ground isometric grid
     ctx.strokeStyle = lineCol;
     ctx.globalAlpha = 0.22;
     for (let g = -2; g <= 2; g++) {
@@ -666,28 +892,20 @@ function mount3DScene(container, getParams) {
     }
     ctx.globalAlpha = 1;
 
-    // Determine liquid/energy tone from live quality/verdict
     const fluidCol = params.tone === 'danger' ? dangerCol : params.tone === 'warn' ? warnCol : okCol;
 
-    // Layer 1 (Bottom): Collector / Output Chamber
     drawBox(cx, cy, sc, 0, -0.82 - spread * 0.4, 0, 1.45, 0.32, 1.15, surface, surfaceStrong, surface, lineCol);
-    // Live extraction liquid inside collector
-    const fillH = 0.14 + 0.12 * Math.min(1, Math.max(0.15, (params.flowNorm ?? 0.55)));
+    const fillH = 0.14 + 0.12 * Math.min(1, Math.max(0.15, params.flowNorm ?? 0.55));
     drawBox(cx, cy, sc, 0, -0.78 - spread * 0.4, 0, 0.95, fillH, 0.75, fluidCol, fluidCol, fluidCol, lineCol);
-
-    // Layer 2 (Middle): Active Core / Coffee Puck / Processing Core
     drawBox(cx, cy, sc, 0, -0.15, 0, 1.25, 0.36, 1.0, surfaceStrong, surface, surfaceStrong, accent);
-
-    // Layer 3 (Top): Thermal / Pressure Chamber
     const heatTint = (params.heatNorm ?? 0.5) > 0.7 ? dangerCol : accent;
     drawBox(cx, cy, sc, 0, 0.42 + spread * 0.85, 0, 1.35, 0.42, 1.05, surface, surfaceStrong, surface, heatTint);
 
-    // Animated flow particles descending through cutaway layers
-    const speed = Math.max(0.35, Math.min(2.2, 1.6 - (params.flowNorm ?? 0.5)));
+    const speed = Math.max(0.35, Math.min(2.1, 1.55 - (params.flowNorm ?? 0.5)));
     ctx.fillStyle = fluidCol;
     for (let i = 0; i < 6; i++) {
-      const phase = ((tick * speed + i / 6) % 1);
-      const py = (0.42 + spread * 0.85) - phase * (1.1 + spread * 1.15);
+      const phase = (tick * speed + i / 6) % 1;
+      const py = 0.42 + spread * 0.85 - phase * (1.1 + spread * 1.15);
       const px = Math.sin(i * 1.9) * 0.16;
       const pz = Math.cos(i * 1.4) * 0.14;
       const p = proj(px, py, pz, cx, cy, sc);
@@ -696,9 +914,7 @@ function mount3DScene(container, getParams) {
       ctx.fill();
     }
 
-    // Architectural leader labels
     ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillStyle = muted;
     const labels = [
       { y: 0.65 + spread * 0.85, text: params.topLabel || '热压输入舱' },
       { y: 0.05, text: params.midLabel || '核心阻力层' },
@@ -706,24 +922,49 @@ function mount3DScene(container, getParams) {
     ];
     labels.forEach((lb) => {
       const p0 = proj(0.72, lb.y, 0, cx, cy, sc);
-      const lx = Math.min(w - 86, p0[0] + 24);
+      const lx = Math.min(w - 92, p0[0] + 22);
       ctx.strokeStyle = lineCol;
-      ctx.beginPath();
-      ctx.moveTo(p0[0], p0[1]);
-      ctx.lineTo(lx - 4, p0[1]);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(lx - 4, p0[1]); ctx.stroke();
       ctx.fillStyle = ink;
       ctx.fillText(lb.text, lx, p0[1] + 4);
     });
 
-    if (loop) requestAnimationFrame(() => frame(true));
+    if (loop && inViewport && !document.hidden && !reduced) {
+      rafId = requestAnimationFrame(() => drawFrame(true));
+    } else {
+      rafId = null;
+    }
   }
-  drawOnce();
-  requestAnimationFrame(() => frame(true));
-  return { setExploded: (v) => { exploded = v; } };
+
+  function ensureLoop() {
+    if (prefersReducedMotion()) {
+      drawFrame(false);
+      return;
+    }
+    if (!rafId && inViewport && !document.hidden) {
+      rafId = requestAnimationFrame(() => drawFrame(true));
+    }
+  }
+
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      inViewport = entries[0]?.isIntersecting ?? true;
+      if (inViewport) ensureLoop();
+      else if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    }, { threshold: 0.05 });
+    io.observe(canvas);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && inViewport) ensureLoop();
+    else if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  });
+
+  drawFrame(false);
+  ensureLoop();
+  return { redraw: () => drawFrame(false) };
 }
 
-/* --- 6. Causal Sandbox Reactive Solver --- */
+/* --- 7. Causal Sandbox Solver (Interruptible Chapter Tween + 0ms Manual Drag) --- */
 document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   let cfg;
   try {
@@ -737,13 +978,27 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   const verdicts = cfg.verdicts || [];
   const chapters = cfg.chapters || [];
   const latestState = { tone: 'ok', flowNorm: 0.5, heatNorm: 0.5 };
+  let tweenRaf = null;
+  let sceneHandle = null;
 
-  function solve() {
+  function cancelTween() {
+    if (tweenRaf) {
+      cancelAnimationFrame(tweenRaf);
+      tweenRaf = null;
+    }
+  }
+
+  function solve(overrideValues = null) {
     const env = {};
     for (const c of controls) {
       const inp = wrap.querySelector(`[data-sb-ctrl="${c.id}"]`);
-      const val = inp ? Number(inp.value) : Number(c.default ?? c.min ?? 0);
+      const raw = overrideValues && c.id in overrideValues
+        ? overrideValues[c.id]
+        : (inp ? Number(inp.value) : Number(c.default ?? c.min ?? 0));
+      const decimals = String(c.step || 1).includes('.') ? String(c.step).split('.')[1].length : 0;
+      const val = Number(raw.toFixed(decimals));
       env[c.id] = val;
+      if (inp && overrideValues && c.id in overrideValues) inp.value = String(val);
       const lbl = wrap.querySelector(`[data-sb-val="${c.id}"]`);
       if (lbl) lbl.textContent = String(val);
     }
@@ -751,7 +1006,6 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
       env[f.id] = skyEvalExpr(f.expr, env);
     }
 
-    // Readouts + gauge bars
     for (const r of readouts) {
       const val = env[r.id] ?? 0;
       const numEl = wrap.querySelector(`[data-sb-out="${r.id}"]`);
@@ -759,30 +1013,26 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
       const card = wrap.querySelector(`[data-sb-readout="${r.id}"]`);
       const bar = wrap.querySelector(`[data-sb-bar="${r.id}"]`);
       let st = 'ok';
-      let pct = 50;
+      let ratio = 0.5;
       if (r.targetMin !== null && r.targetMax !== null) {
         const span = Math.max(1, r.targetMax - r.targetMin);
         const lo = r.targetMin - span * 1.2;
         const hi = r.targetMax + span * 1.2;
-        pct = Math.max(6, Math.min(100, ((val - lo) / (hi - lo)) * 100));
+        ratio = Math.max(0.06, Math.min(1, (val - lo) / (hi - lo)));
         if (val < r.targetMin) st = 'warn';
         else if (val > r.targetMax) st = 'danger';
         else st = 'ok';
       } else {
-        pct = Math.max(8, Math.min(100, Math.abs(val)));
+        ratio = Math.max(0.08, Math.min(1, Math.abs(val) / 100));
       }
       if (card) card.dataset.state = st;
-      if (bar) bar.style.width = `${pct.toFixed(1)}%`;
+      if (bar) bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
     }
 
-    // Active Verdict
     let matched = verdicts.find((v) => v.when === 'default') || verdicts[verdicts.length - 1];
     for (const v of verdicts) {
       if (v.when && v.when !== 'default') {
-        if (skyEvalExpr(v.when, env)) {
-          matched = v;
-          break;
-        }
+        if (skyEvalExpr(v.when, env)) { matched = v; break; }
       }
     }
     const vBox = wrap.querySelector('[data-sb-verdict]');
@@ -795,7 +1045,6 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
       if (vDetail) vDetail.textContent = matched.detail || '';
     }
 
-    // Sync 3D params if bound
     if (cfg.scene3d) {
       const flowVal = env[cfg.scene3d.bindFlow] ?? 28;
       const heatVal = env[cfg.scene3d.bindHeat] ?? 93;
@@ -804,12 +1053,46 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
       latestState.topLabel = `${cfg.scene3d.topLabel || '热压输入'} · ${heatVal}`;
       latestState.midLabel = cfg.scene3d.midLabel || '核心阻力层';
       latestState.botLabel = `${cfg.scene3d.botLabel || '稳态输出'} · ${flowVal}`;
+      if (prefersReducedMotion()) sceneHandle?.redraw();
     }
 
     state.sandboxSnapshots[cfg.id || 'sandbox'] = env;
   }
 
-  wrap.querySelectorAll('[data-sb-ctrl]').forEach((inp) => inp.addEventListener('input', solve));
+  function tweenToTargets(targets) {
+    cancelTween();
+    if (prefersReducedMotion()) {
+      solve(targets);
+      return;
+    }
+    const startVals = {};
+    for (const k of Object.keys(targets)) {
+      const inp = wrap.querySelector(`[data-sb-ctrl="${k}"]`);
+      startVals[k] = inp ? Number(inp.value) : targets[k];
+    }
+    const t0 = performance.now();
+    const dur = 300;
+    function step(now) {
+      const p = Math.min(1, (now - t0) / dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      const cur = {};
+      for (const [k, endV] of Object.entries(targets)) {
+        cur[k] = startVals[k] + (endV - startVals[k]) * ease;
+      }
+      solve(cur);
+      if (p < 1) tweenRaf = requestAnimationFrame(step);
+      else { tweenRaf = null; solve(targets); }
+    }
+    tweenRaf = requestAnimationFrame(step);
+  }
+
+  wrap.querySelectorAll('[data-sb-ctrl]').forEach((inp) => {
+    inp.addEventListener('pointerdown', cancelTween);
+    inp.addEventListener('input', () => {
+      cancelTween();
+      solve();
+    });
+  });
 
   const chapBtns = [...wrap.querySelectorAll('[data-sb-chap]')];
   const chapNote = wrap.querySelector('[data-sb-chap-note]');
@@ -820,19 +1103,15 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
       if (!ch) return;
       chapBtns.forEach((b, i) => b.classList.toggle('is-active', i === idx));
       if (chapNote) chapNote.textContent = ch.note || '';
-      if (ch.set) {
-        for (const [k, v] of Object.entries(ch.set)) {
-          const inp = wrap.querySelector(`[data-sb-ctrl="${k}"]`);
-          if (inp) inp.value = String(v);
-        }
+      if (ch.set && Object.keys(ch.set).length) {
+        tweenToTargets(ch.set);
       }
-      solve();
     });
   });
 
   solve();
   const s3 = wrap.querySelector('[data-scene3d-wrap]');
-  if (s3) mount3DScene(s3, () => latestState);
+  if (s3) sceneHandle = mount3DScene(s3, () => latestState);
 });
 
 document.querySelectorAll('[data-standalone-3d]').forEach((wrap) => {

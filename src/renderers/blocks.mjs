@@ -152,18 +152,21 @@ export function renderAskCard(ask) {
   const name = `sky_ask_${escHtml(ask.id)}`;
   const opts = (ask.options || [])
     .map((opt, idx) => {
-      return `<label class="sky-opt" data-ask-id="${escHtml(ask.id)}" data-opt-idx="${idx}">
+      return `<label class="sky-opt" data-ask-id="${escHtml(ask.id)}" data-opt-idx="${idx}" data-multi="${ask.multi ? 'true' : 'false'}">
         <input type="${inputType}" name="${name}" value="${escHtml(opt)}" />
+        <span class="sky-opt-box" aria-hidden="true">
+          <svg class="sky-check-svg" viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5L6.6 11.5L12.5 4.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
         <span>${renderInlineMd(opt)}</span>
       </label>`;
     })
     .join('');
   return `<div class="sky-ask" data-ask-id="${escHtml(ask.id)}" data-ask-title="${escHtml(ask.prompt || ask.title || ask.id)}">
     <div class="sky-ask-title">
-      <span>待拍板 · ${renderInlineMd(ask.prompt || ask.title)}</span>
-      <span class="sky-ref-chip" data-ask-state>未选择</span>
+      <span>${renderInlineMd(ask.prompt || ask.title)}</span>
+      <span class="sky-ref-chip" data-ask-state>待选</span>
     </div>
     <div class="sky-ask-opts">${opts}</div>
-    <input type="text" class="sky-ask-note" data-ask-note="${escHtml(ask.id)}" placeholder="补充说明或修改意见（可选，回传时一并带给 AI）" />
+    <input type="text" class="sky-ask-note" data-ask-note="${escHtml(ask.id)}" placeholder="补充想法（可选）" />
   </div>`;
 }

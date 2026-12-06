@@ -15,10 +15,13 @@ const LEVEL_LABELS = {
 function renderExhibit(ex, claimId, idx) {
   if (ex.kind === 'schema') {
     const schemaId = `${claimId}_schema_${idx}`;
-    return `<div class="sky-exhibit">
+    return `<div class="sky-exhibit" data-schema-wrap="${escHtml(schemaId)}">
       <div class="sky-exhibit-bar">
-        <span>数据结构 (${escHtml(ex.lang)}) · 可直接编辑并随回执传回 AI</span>
-        <span class="sky-ref-chip">可编辑</span>
+        <span>数据结构 (${escHtml(ex.lang)})</span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="sky-ref-chip" data-schema-status>可直接修改</span>
+          <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-schema-revert="${escHtml(schemaId)}" style="padding:2px 7px;font-size:11px;">还原</button>
+        </div>
       </div>
       <textarea class="sky-schema-edit" data-schema-id="${escHtml(schemaId)}" data-schema-orig="${escHtml(ex.content)}">${escHtml(ex.content)}</textarea>
     </div>`;
@@ -59,14 +62,14 @@ function renderClaim(claim, depth, pathPrefix) {
         <button type="button" class="sky-comment-trigger" data-comment-target="${escHtml(claim.text.slice(0, 36))}">批注</button>
       </div>
     </div>
-    ${hasBody ? `<div class="sky-claim-body">${exhibitsHtml}${asksHtml}${childrenHtml}</div>` : ''}
+    ${hasBody ? `<div class="sky-collapse"><div class="sky-collapse-inner sky-claim-body">${exhibitsHtml}${asksHtml}${childrenHtml}</div></div>` : ''}
   </div>`;
 }
 
 export function renderPlanTree(block) {
   const whyHtml = block.why
     ? `<details class="sky-plan-why" open>
-        <summary>为什么做这件事（原始诉求）${block.files ? ` · 预计改动 ${escHtml(block.files)}` : ''}</summary>
+        <summary>背景与诉求${block.files ? ` · ${escHtml(block.files)}` : ''}</summary>
         <p style="margin:8px 0 0;">${renderInlineMd(block.why)}</p>
       </details>`
     : '';
@@ -75,12 +78,10 @@ export function renderPlanTree(block) {
 
   return `<div class="sky-sec-head">
       <div>
-        <h2 class="sky-sec-title">${escHtml(block.title || '实施方案树')}</h2>
-        <p class="sky-sec-caption">默认折叠底层细节，按需逐层展开；点选决策项或编辑 Schema 后，点击底部「回传给 AI」即可闭环。</p>
+        <h2 class="sky-sec-title">${escHtml(block.title || '实施方案')}</h2>
       </div>
       <div style="display:flex;gap:6px;">
-        <button type="button" class="sky-btn" data-plan-expand-all="${escHtml(block.id)}">全部展开</button>
-        <button type="button" class="sky-btn" data-plan-collapse-deep="${escHtml(block.id)}">只看概览</button>
+        <button type="button" class="sky-btn sky-btn-ghost" data-plan-toggle-all="${escHtml(block.id)}" data-expanded="false">展开全部</button>
       </div>
     </div>
     <div data-plan-root="${escHtml(block.id)}">

@@ -25,6 +25,7 @@ import {
 } from '../core/config.mjs';
 import { compileManuscript } from '../core/compiler.mjs';
 import { findChromeBinary } from '../adapters/browser-audit.mjs';
+import { emitMotionCss } from '../themes/motion.mjs';
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -65,21 +66,23 @@ function sendJson(res, status, data) {
 function renderStudioHtml(port) {
   const modeMetaJson = JSON.stringify(MODE_META).replace(/</g, '\\u003c');
   const regMetaJson = JSON.stringify(REGISTER_META).replace(/</g, '\\u003c');
-  const concreteJson = JSON.stringify(CONCRETE_MODES);
+  const motionCss = emitMotionCss();
 
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>SkyShow Studio — 交互作品与偏好工作台</title>
+<title>SkyShow Studio</title>
 <style>
+${motionCss}
 :root {
   --bg: #F7F5F0; --surface: #EFECE4; --canvas: #FBF9F5;
   --ink: #171614; --ink-soft: #3E3B36; --muted: #6B665D;
   --line: rgba(23,22,20,0.11); --line-strong: rgba(23,22,20,0.22);
   --accent: #1E3BA5; --accent-soft: rgba(30,59,165,0.09); --accent-ink: #FFFFFF;
   --ok: #1F6F54; --warn: #A66318; --danger: #B53D29;
+  --radius: 7px; --radius-sm: 5px;
   --font-display: "Noto Serif SC", "Songti SC", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", sans-serif;
   --font-mono: "SFMono-Regular", ui-monospace, Menlo, monospace;
@@ -92,58 +95,76 @@ function renderStudioHtml(port) {
   --ok: #38B87C; --warn: #E08A2E; --danger: #E65C4F;
 }
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; font-variant-numeric: tabular-nums; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; font-variant-numeric: tabular-nums; transition: background-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out); }
 .app { display: grid; grid-template-columns: 272px 1fr; min-height: 100vh; }
-.rail { background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; }
-.rail-head { padding: 16px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
-.brand-dot { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
-.nav-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.nav-tab { appearance: none; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 12.5px; font-weight: 500; padding: 7px 6px; border-radius: 4px; cursor: pointer; }
-.nav-tab.is-active { background: var(--canvas); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+.rail { background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; transition: background-color var(--dur-base) var(--ease-out); }
+.rail-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14.5px; letter-spacing: -0.01em; }
+.brand-dot { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.nav-wrap { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.nav-tabs { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+.nav-tab { appearance: none; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 12.5px; font-weight: 500; padding: 6px 4px; border-radius: 4px; cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
+.nav-tab.is-active { color: var(--ink); }
 .rail-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
-.work-item { appearance: none; border: 1px solid transparent; background: transparent; text-align: left; width: 100%; padding: 10px 11px; border-radius: 5px; cursor: pointer; color: var(--ink); font-family: inherit; }
+.work-item { appearance: none; border: 1px solid transparent; background: transparent; text-align: left; width: 100%; padding: 10px 11px; border-radius: 6px; cursor: pointer; color: var(--ink); font-family: inherit; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-micro) var(--ease-press); }
+.work-item:active { transform: scale(0.985); }
 .work-item:hover { background: var(--canvas); border-color: var(--line); }
 .work-item.is-active { background: var(--canvas); border-color: var(--accent); }
-.work-title { font-size: 13.5px; font-weight: 500; line-height: 1.35; }
+.work-title { font-size: 13.5px; font-weight: 500; line-height: 1.38; }
 .work-meta { margin-top: 4px; font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
-.rail-foot { padding: 12px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+.rail-foot { padding: 12px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 .stage { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
-.stage-bar { height: 52px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--bg); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
-.stage-title { font-family: var(--font-display); font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-bar { height: 50px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--bg); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+.stage-title { font-family: var(--font-display); font-size: 16.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stage-body { flex: 1; overflow: auto; position: relative; }
-.preview-frame { width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
+.preview-frame { width: 100%; height: 100%; border: 0; display: block; background: var(--bg); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.preview-frame.is-ready { opacity: 1; }
 
-.panel { max-width: 820px; margin: 0 auto; padding: 32px 28px 80px; }
-.panel h2 { margin: 0 0 6px; font-family: var(--font-display); font-size: 24px; font-weight: 600; }
-.panel-desc { margin: 0 0 24px; color: var(--muted); font-size: 14px; }
+.panel { max-width: 800px; margin: 0 auto; padding: 30px 28px 80px; animation: studioEnter var(--dur-base) var(--ease-spring); }
+@keyframes studioEnter {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.panel h2 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 600; }
+.save-pulse { font-size: 12.5px; color: var(--ok); opacity: 0; transform: translateY(2px); transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring); }
+.save-pulse.is-show { opacity: 1; transform: translateY(0); }
+.panel-desc { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
 .set-group { padding: 20px 0; border-top: 1px solid var(--line); }
-.set-group h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.set-group h3 { margin: 0 0 5px; font-size: 15px; font-weight: 600; }
 .set-help { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
 .mode-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.mode-card { border: 1px solid var(--line); background: var(--canvas); border-radius: 6px; padding: 13px 14px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); transition: border-color 140ms ease, background-color 140ms ease; }
+.mode-card { border: 1px solid var(--line); background: var(--canvas); border-radius: 6px; padding: 13px 14px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), transform var(--dur-micro) var(--ease-press); }
 .mode-card:hover { border-color: var(--line-strong); }
 .mode-card.is-selected { border-color: var(--accent); background: var(--accent-soft); }
 .mode-card-name { font-weight: 600; font-size: 13.5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .mode-card-desc { margin-top: 5px; font-size: 12px; color: var(--muted); line-height: 1.5; }
-.cap-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
-.cap-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: 5px; font-size: 13px; }
+.swatch-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 8px; }
+.swatch-card { appearance: none; border: 1px solid var(--line); background: var(--canvas); border-radius: 6px; padding: 10px 11px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); display: flex; align-items: center; gap: 9px; transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, transform var(--dur-micro) var(--ease-press); }
+.swatch-card:active { transform: scale(0.975); }
+.swatch-card:hover { border-color: var(--line-strong); }
+.swatch-card.is-selected { border-color: var(--accent); background: var(--accent-soft); font-weight: 500; }
+.swatch-dot { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(128,128,128,0.28); flex-shrink: 0; position: relative; overflow: hidden; }
+.swatch-dot::after { content: ""; position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; background: var(--chip-accent); }
+.cap-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 12px; }
+.cap-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: 5px; font-size: 13px; cursor: pointer; }
 .cap-item input { accent-color: var(--accent); width: 16px; height: 16px; }
-.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .field label { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink-soft); margin-bottom: 6px; }
-.field select, .field textarea { width: 100%; border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink); font-family: inherit; font-size: 13.5px; padding: 8px 10px; border-radius: 5px; }
-.field textarea { font-family: var(--font-mono); font-size: 12.5px; min-height: 220px; line-height: 1.55; }
-.btn { appearance: none; border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink); font-family: inherit; font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.field textarea { width: 100%; border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink); font-family: var(--font-mono); font-size: 12.5px; min-height: 220px; line-height: 1.55; padding: 12px; border-radius: 5px; }
+.field textarea:focus { outline: none; border-color: var(--accent); }
+.btn { appearance: none; border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink); font-family: inherit; font-size: 12.5px; font-weight: 500; padding: 5px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; transition: border-color var(--dur-micro) ease, background-color var(--dur-fast) ease, transform var(--dur-micro) var(--ease-press); }
 .btn:hover { border-color: var(--ink); }
+.btn-ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.btn-ghost:hover { background: var(--surface); border-color: transparent; color: var(--ink); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn-primary:hover { opacity: 0.92; border-color: var(--accent); }
 .pill { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 3px; background: var(--surface); color: var(--muted); }
 .pill-accent { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .fb-card { padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 0 5px 5px 0; background: var(--canvas); margin-bottom: 12px; }
 .fb-card pre { margin: 8px 0 0; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; color: var(--ink-soft); background: var(--surface); padding: 10px; border-radius: 4px; }
-.toast { position: fixed; top: 16px; right: 20px; z-index: 90; padding: 9px 14px; border-radius: 5px; background: var(--ink); color: var(--bg); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
-.toast.is-show { opacity: 1; }
+.toast { position: fixed; top: 14px; right: 18px; z-index: 90; padding: 8px 14px; border-radius: 5px; background: var(--ink); color: var(--bg); font-size: 13px; opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring); }
+.toast.is-show { opacity: 1; transform: translateY(0); }
 @media (max-width: 820px) {
   .app { grid-template-columns: 1fr; }
   .rail { height: auto; position: static; }
@@ -155,27 +176,29 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 <div class="app">
   <aside class="rail">
     <div class="rail-head">
-      <div class="brand"><span class="brand-dot"></span>SkyShow Studio</div>
-      <button type="button" class="btn" id="studioThemeBtn" style="padding:4px 8px;font-size:11.5px;">深色</button>
+      <div class="brand"><span class="brand-dot"></span>SkyShow</div>
+      <button type="button" class="btn btn-ghost" id="studioThemeBtn" style="padding:4px 8px;font-size:12px;">深色</button>
     </div>
-    <div class="nav-tabs">
-      <button type="button" class="nav-tab is-active" data-tab="works">作品库</button>
-      <button type="button" class="nav-tab" data-tab="settings">偏好设置</button>
-      <button type="button" class="nav-tab" data-tab="inbox">AI 回传 <span id="inboxCount"></span></button>
+    <div class="nav-wrap">
+      <div class="sky-seg nav-tabs" id="navSeg">
+        <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
+        <button type="button" class="nav-tab is-active" data-tab="works">作品</button>
+        <button type="button" class="nav-tab" data-tab="settings">偏好</button>
+        <button type="button" class="nav-tab" data-tab="inbox">回传 <span id="inboxCount"></span></button>
+      </div>
     </div>
     <div class="rail-list" id="workList"></div>
     <div class="rail-foot">
-      <span id="prefSummary">工作方式：智能优先</span>
-      <button type="button" class="btn" id="newComposeBtn" style="padding:4px 9px;font-size:11.5px;">+ 新建源稿</button>
+      <span id="prefSummary">智能优先</span>
+      <button type="button" class="btn" id="newComposeBtn" style="padding:4px 9px;font-size:12px;">+ 新建</button>
     </div>
   </aside>
 
   <main class="stage">
     <header class="stage-bar">
-      <div class="stage-title" id="stageTitle">SkyShow 交互预览</div>
+      <div class="stage-title" id="stageTitle">SkyShow</div>
       <div style="display:flex;gap:8px;align-items:center;" id="stageActions">
-        <a class="btn" id="openNewTabBtn" href="#" target="_blank" style="text-decoration:none;display:none;">全屏打开</a>
-        <button type="button" class="btn" id="openSettingsQuick">工作方式设置</button>
+        <a class="btn" id="openNewTabBtn" href="#" target="_blank" style="text-decoration:none;display:none;">新窗口打开</a>
       </div>
     </header>
     <section class="stage-body" id="stageBody"></section>
@@ -186,17 +209,41 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 <script>
 const MODE_META = ${modeMetaJson};
 const REGISTER_META = ${regMetaJson};
-const CONCRETE_MODES = ${concreteJson};
-const PORT = ${Number(port)};
-
-let state = { tab: 'works', works: [], config: null, feedback: [], activeWorkId: null };
+let state = { tab: 'works', works: [], config: null, feedback: [], activeWorkId: null, showAdvanced: false };
 
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('is-show');
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('is-show'), 2600);
+  el._t = setTimeout(() => el.classList.remove('is-show'), 2200);
+}
+
+function syncSeg(seg, animate) {
+  if (!seg) return;
+  const thumb = seg.querySelector('[data-seg-thumb]');
+  const active = seg.querySelector('.is-active, [aria-pressed="true"]');
+  if (!thumb || !active) return;
+  if (!animate) thumb.style.transition = 'none';
+  thumb.style.width = active.offsetWidth + 'px';
+  thumb.style.transform = 'translate3d(' + active.offsetLeft + 'px, 0, 0)';
+  if (!animate) { thumb.getBoundingClientRect(); thumb.style.transition = ''; }
+}
+
+async function autoSavePatch(patch) {
+  const res = await fetch('/api/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  }).then(r => r.json());
+  state.config = res.config;
+  renderRail();
+  const pulse = document.getElementById('savePulse');
+  if (pulse) {
+    pulse.classList.add('is-show');
+    clearTimeout(pulse._t);
+    pulse._t = setTimeout(() => pulse.classList.remove('is-show'), 1600);
+  }
 }
 
 async function fetchAll() {
@@ -211,13 +258,18 @@ async function fetchAll() {
   if (!state.activeWorkId && state.works.length) state.activeWorkId = state.works[0].id;
   renderRail();
   renderStage();
+  requestAnimationFrame(() => syncSeg(document.getElementById('navSeg'), false));
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 function renderRail() {
   const list = document.getElementById('workList');
   list.innerHTML = '';
   if (!state.works.length) {
-    list.innerHTML = '<div style="padding:18px 10px;color:var(--muted);font-size:12.5px;">暂无作品。点击下方「+ 新建源稿」或用 CLI / Agent 生成。</div>';
+    list.innerHTML = '<div style="padding:18px 10px;color:var(--muted);font-size:12.5px;">还没有作品，点右下角「+ 新建」开始。</div>';
   }
   for (const w of state.works) {
     const btn = document.createElement('button');
@@ -225,25 +277,22 @@ function renderRail() {
     btn.className = 'work-item' + (state.tab === 'works' && state.activeWorkId === w.id ? ' is-active' : '');
     const modeLabel = (MODE_META[w.mode] && MODE_META[w.mode].short) || w.mode || '作品';
     btn.innerHTML = '<div class="work-title">' + escapeHtml(w.title) + '</div>' +
-      '<div class="work-meta"><span>' + escapeHtml(modeLabel) + '</span><span>' + escapeHtml(w.register || '') + '</span></div>';
-    btn.onclick = () => { state.tab = 'works'; state.activeWorkId = w.id; syncTabs(); renderRail(); renderStage(); };
+      '<div class="work-meta"><span>' + escapeHtml(modeLabel) + '</span><span>' + escapeHtml(REGISTER_META[w.register]?.short || w.register || '') + '</span></div>';
+    btn.onclick = () => { state.tab = 'works'; state.activeWorkId = w.id; syncTabs(true); renderRail(); renderStage(); };
     list.appendChild(btn);
   }
   const sum = document.getElementById('prefSummary');
   if (state.config) {
     const pm = state.config.preferredMode;
-    sum.textContent = '默认：' + ((MODE_META[pm] && MODE_META[pm].short) || pm);
+    sum.textContent = (MODE_META[pm] && MODE_META[pm].short) || pm;
   }
   const ic = document.getElementById('inboxCount');
-  ic.textContent = state.feedback.length ? '(' + state.feedback.length + ')' : '';
+  ic.textContent = state.feedback.length ? ' ' + state.feedback.length : '';
 }
 
-function syncTabs() {
+function syncTabs(animate) {
   document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('is-active', b.dataset.tab === state.tab));
-}
-
-function escapeHtml(s) {
-  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  syncSeg(document.getElementById('navSeg'), animate);
 }
 
 function renderStage() {
@@ -254,116 +303,153 @@ function renderStage() {
   if (state.tab === 'works') {
     const w = state.works.find(x => x.id === state.activeWorkId);
     if (!w) {
-      titleEl.textContent = '欢迎使用 SkyShow Studio';
+      titleEl.textContent = 'SkyShow';
       openBtn.style.display = 'none';
-      body.innerHTML = '<div class="panel"><h2>尚无已编译作品</h2><p class="panel-desc">点击左下角「+ 新建源稿」，或在对话里让 AI 直接调用 SkyShow 生成交互页面。</p></div>';
+      body.innerHTML = '<div class="panel"><h2>开始你的第一个交互页</h2><p class="panel-desc">点左下角「+ 新建」，或直接在对话里让 AI 为你生成。</p></div>';
       return;
     }
     titleEl.textContent = w.title;
     const url = '/works/' + encodeURIComponent(w.id) + '.html?v=' + Date.now();
     openBtn.href = url;
     openBtn.style.display = 'inline-flex';
-    body.innerHTML = '<iframe class="preview-frame" src="' + url + '" title="' + escapeHtml(w.title) + '"></iframe>';
+    body.innerHTML = '<iframe class="preview-frame" id="previewFrame" src="' + url + '" title="' + escapeHtml(w.title) + '"></iframe>';
+    const fr = document.getElementById('previewFrame');
+    fr.addEventListener('load', () => fr.classList.add('is-ready'));
     return;
   }
 
   openBtn.style.display = 'none';
 
   if (state.tab === 'settings') {
-    titleEl.textContent = '工作方式与审美偏好设置';
+    titleEl.textContent = '偏好设置';
     const cfg = state.config || {};
     const caps = cfg.enabledCapabilities || {};
     const usage = cfg.modeUsage || {};
     const modeCards = Object.values(MODE_META).map(m => {
       const sel = cfg.preferredMode === m.id ? ' is-selected' : '';
-      const countBadge = m.id !== 'smart' ? '<span class="pill">使用 ' + (usage[m.id] || 0) + ' 次</span>' : '<span class="pill pill-accent">推荐</span>';
+      const countBadge = m.id !== 'smart' && usage[m.id] > 0
+        ? '<span class="pill">用过 ' + usage[m.id] + ' 次</span>'
+        : (m.id === 'smart' ? '<span class="pill pill-accent">推荐</span>' : '');
       return '<button type="button" class="mode-card' + sel + '" data-pick-mode="' + m.id + '">' +
-        '<div class="mode-card-name"><span>' + escapeHtml(m.name) + '</span>' + countBadge + '</div>' +
+        '<div class="mode-card-name"><span>' + escapeHtml(m.short) + '</span>' + countBadge + '</div>' +
         '<div class="mode-card-desc">' + escapeHtml(m.desc) + '</div></button>';
     }).join('');
 
+    const swatches = [
+      { id: 'auto', name: '自动按题材', bg: 'linear-gradient(135deg,#F7F5F0 50%,#15181D 50%)', accent: '#1E3BA5' },
+      { id: 'editorial', name: '东方静奢', bg: '#F7F5F0', accent: '#1E3BA5' },
+      { id: 'swiss', name: '瑞士网格', bg: '#FAFAF8', accent: '#002FA7' },
+      { id: 'rams', name: '精密仪器', bg: '#15181D', accent: '#E08A2E' },
+      { id: 'daylight', name: '纯净原生', bg: '#F5F5F7', accent: '#0066CC' },
+    ];
+    const swatchHtml = swatches.map(s =>
+      '<button type="button" class="swatch-card' + (cfg.defaultRegister === s.id ? ' is-selected' : '') + '" data-pick-reg="' + s.id + '">' +
+        '<span class="swatch-dot" style="background:' + s.bg + ';--chip-accent:' + s.accent + ';"></span>' +
+        '<span style="font-size:13px;">' + s.name + '</span></button>'
+    ).join('');
+
     const capLabels = {
-      explainer: '一页结论讲解',
-      topology: '架构拓扑与单步回放',
-      plan: '可展开决策方案树',
-      sandbox: '2D 因果调参沙盒',
-      scene3d: '3D 离线正交剖面视图',
-      deck: '一键横屏演示幻灯片',
-      respond: '页面批注与双向回传',
+      explainer: '结论讲解',
+      topology: '拓扑与回放',
+      plan: '方案决策树',
+      sandbox: '因果调参沙盒',
+      scene3d: '3D 剖面视图',
+      deck: '幻灯片模式',
+      respond: '页面批注回传',
     };
     const capHtml = Object.entries(capLabels).map(([k, lbl]) =>
       '<label class="cap-item"><span>' + lbl + '</span><input type="checkbox" data-cap-key="' + k + '" ' + (caps[k] !== false ? 'checked' : '') + ' /></label>'
     ).join('');
 
-    const regOpts = Object.values(REGISTER_META).map(r =>
-      '<option value="' + r.id + '"' + (cfg.defaultRegister === r.id ? ' selected' : '') + '>' + escapeHtml(r.name) + '</option>'
-    ).join('');
-
     body.innerHTML = '<div class="panel">' +
-      '<h2>工作方式与审美偏好</h2>' +
-      '<p class="panel-desc">这里保存为唯一配置真源（~/.skyshow/config.json）。Antigravity、Claude Code、Codex、Cursor 与本地 CLI 都会默认按你的习惯工作。</p>' +
-      '<div class="set-group"><h3>1. 默认首选工作方式</h3><p class="set-help">选择你最喜欢的默认工作流；选择「智能匹配」时，系统仍会优先向你最常用的方式倾斜。</p><div class="mode-grid">' + modeCards + '</div></div>' +
-      '<div class="set-group"><h3>2. 启用的五大模态能力开关</h3><p class="set-help">按需开启或关闭特定交互模块，保持产出始终贴合你的场景。</p><div class="cap-list">' + capHtml + '</div></div>' +
-      '<div class="set-group"><h3>3. 视觉气质、明暗与回传习惯</h3><div class="form-row">' +
-        '<div class="field"><label for="cfgReg">默认视觉谱系</label><select id="cfgReg">' + regOpts + '</select></div>' +
-        '<div class="field"><label for="cfgTheme">默认明暗主题</label><select id="cfgTheme">' +
-          '<option value="light"' + (cfg.defaultTheme === 'light' ? ' selected' : '') + '>宣纸 / 纸白浅色（默认）</option>' +
-          '<option value="dark"' + (cfg.defaultTheme === 'dark' ? ' selected' : '') + '>Dieter Rams 哑光深色</option>' +
-          '<option value="system"' + (cfg.defaultTheme === 'system' ? ' selected' : '') + '>按题材自动匹配</option></select></div>' +
-        '<div class="field"><label for="cfgRespond">回传 AI 方式</label><select id="cfgRespond">' +
-          '<option value="bridge_first"' + (cfg.respondMode === 'bridge_first' ? ' selected' : '') + '>优先本地直连，离线自动复制</option>' +
-          '<option value="copy_only"' + (cfg.respondMode === 'copy_only' ? ' selected' : '') + '>始终复制结构化回执</option></select></div>' +
-      '</div></div>' +
-      '<div style="display:flex;gap:10px;align-items:center;padding-top:16px;border-top:1px solid var(--line);">' +
-        '<button type="button" class="btn btn-primary" id="saveCfgBtn">保存偏好设置</button>' +
-        '<label style="font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px;"><input type="checkbox" id="cfgLearn" ' + (cfg.autoLearnPriority !== false ? 'checked' : '') + ' /> 自动记住并优先推荐我最常用的工作方式</label>' +
-      '</div></div>';
+      '<div class="panel-head"><h2>你的默认工作方式</h2><span class="save-pulse" id="savePulse">✓ 已自动生效</span></div>' +
+      '<p class="panel-desc">点选即刻生效，所有接入的 AI 工具都会优先按你喜欢的形态和气质生成页面。</p>' +
+      '<div class="set-group"><h3>优先用哪种方式为你呈现？</h3><div class="mode-grid">' + modeCards + '</div></div>' +
+      '<div class="set-group"><h3>默认视觉气质</h3><div class="swatch-row">' + swatchHtml + '</div>' +
+        '<div style="margin-top:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
+          '<span style="font-size:13.5px;color:var(--ink-soft);">明暗外观</span>' +
+          '<div class="sky-seg" id="themeSeg">' +
+            '<span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>' +
+            '<button type="button" class="nav-tab' + (cfg.defaultTheme === 'light' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-theme="light">浅色纸面</button>' +
+            '<button type="button" class="nav-tab' + (cfg.defaultTheme === 'dark' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-theme="dark">深色仪器</button>' +
+            '<button type="button" class="nav-tab' + (cfg.defaultTheme === 'system' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-theme="system">按题材自动</button>' +
+          '</div></div></div>' +
+      '<div class="set-group">' +
+        '<button type="button" class="btn btn-ghost" id="toggleAdvBtn" style="padding-left:0;">' + (state.showAdvanced ? '▾ 收起更多细节' : '▸ 更多细节（能力开关与回传习惯）') + '</button>' +
+        '<div class="sky-collapse' + (state.showAdvanced ? '' : ' is-closed') + '" id="advCollapse"><div class="sky-collapse-inner">' +
+          '<div class="cap-list">' + capHtml + '</div>' +
+          '<div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px;color:var(--ink-soft);">' +
+            '<span>回传 AI 习惯</span>' +
+            '<div class="sky-seg" id="respSeg"><span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>' +
+              '<button type="button" class="nav-tab' + (cfg.respondMode !== 'copy_only' ? ' is-active' : '') + '" style="padding:4px 10px;" data-pick-resp="bridge_first">优先直连，离线复制</button>' +
+              '<button type="button" class="nav-tab' + (cfg.respondMode === 'copy_only' ? ' is-active' : '') + '" style="padding:4px 10px;" data-pick-resp="copy_only">仅复制文本</button>' +
+            '</div></div>' +
+        '</div></div></div></div>';
 
-    let pickedMode = cfg.preferredMode || 'smart';
+    requestAnimationFrame(() => {
+      syncSeg(document.getElementById('themeSeg'), false);
+      syncSeg(document.getElementById('respSeg'), false);
+    });
+
     body.querySelectorAll('[data-pick-mode]').forEach(btn => {
       btn.onclick = () => {
-        pickedMode = btn.dataset.pickMode;
         body.querySelectorAll('[data-pick-mode]').forEach(x => x.classList.toggle('is-selected', x === btn));
+        autoSavePatch({ preferredMode: btn.dataset.pickMode });
       };
     });
-    document.getElementById('saveCfgBtn').onclick = async () => {
-      const enabledCapabilities = {};
-      body.querySelectorAll('[data-cap-key]').forEach(inp => { enabledCapabilities[inp.dataset.capKey] = inp.checked; });
-      const patch = {
-        preferredMode: pickedMode,
-        enabledCapabilities,
-        defaultRegister: document.getElementById('cfgReg').value,
-        defaultTheme: document.getElementById('cfgTheme').value,
-        respondMode: document.getElementById('cfgRespond').value,
-        autoLearnPriority: document.getElementById('cfgLearn').checked,
+    body.querySelectorAll('[data-pick-reg]').forEach(btn => {
+      btn.onclick = () => {
+        body.querySelectorAll('[data-pick-reg]').forEach(x => x.classList.toggle('is-selected', x === btn));
+        autoSavePatch({ defaultRegister: btn.dataset.pickReg });
       };
-      const res = await fetch('/api/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }).then(r => r.json());
-      state.config = res.config;
-      renderRail();
-      toast('已保存偏好！所有 Agent 与编译器将立即优先采用你的工作方式');
+    });
+    body.querySelectorAll('[data-pick-theme]').forEach(btn => {
+      btn.onclick = () => {
+        body.querySelectorAll('[data-pick-theme]').forEach(x => x.classList.toggle('is-active', x === btn));
+        syncSeg(document.getElementById('themeSeg'), true);
+        autoSavePatch({ defaultTheme: btn.dataset.pickTheme });
+      };
+    });
+    body.querySelectorAll('[data-pick-resp]').forEach(btn => {
+      btn.onclick = () => {
+        body.querySelectorAll('[data-pick-resp]').forEach(x => x.classList.toggle('is-active', x === btn));
+        syncSeg(document.getElementById('respSeg'), true);
+        autoSavePatch({ respondMode: btn.dataset.pickResp });
+      };
+    });
+    body.querySelectorAll('[data-cap-key]').forEach(inp => {
+      inp.onchange = () => {
+        const enabledCapabilities = {};
+        body.querySelectorAll('[data-cap-key]').forEach(i => { enabledCapabilities[i.dataset.capKey] = i.checked; });
+        autoSavePatch({ enabledCapabilities });
+      };
+    });
+    document.getElementById('toggleAdvBtn').onclick = () => {
+      state.showAdvanced = !state.showAdvanced;
+      const c = document.getElementById('advCollapse');
+      const b = document.getElementById('toggleAdvBtn');
+      c.classList.toggle('is-closed', !state.showAdvanced);
+      b.textContent = state.showAdvanced ? '▾ 收起更多细节' : '▸ 更多细节（能力开关与回传习惯）';
+      if (state.showAdvanced) setTimeout(() => syncSeg(document.getElementById('respSeg'), false), 40);
     };
     return;
   }
 
   if (state.tab === 'inbox') {
-    titleEl.textContent = '双向回传收件箱（AI Agent 可直读）';
+    titleEl.textContent = '回传记录';
     const items = state.feedback.length
       ? state.feedback.map(f => '<div class="fb-card"><div style="display:flex;justify-content:space-between;gap:8px;"><strong>' + escapeHtml(f.title || f.workId) + '</strong><span class="pill">' + escapeHtml((f.receivedAt || '').slice(0, 19).replace('T',' ')) + '</span></div><pre>' + escapeHtml(f.markdown || JSON.stringify(f, null, 2)) + '</pre></div>').join('')
-      : '<p class="panel-desc">尚无回传记录。在任意 SkyShow 作品页面中勾选方案、编辑 Schema 或添加批注后点击「发送给 AI」，回执会实时落入这里并可供 MCP 读取。</p>';
-    body.innerHTML = '<div class="panel"><h2>已收到的决策与批注</h2><p class="panel-desc">支持跨工具读取（MCP 工具 <code>skyshow_read_feedback</code>）。</p>' + items + '</div>';
+      : '<p class="panel-desc">目前还没有新的回传。在任意页面选好方案或写完批注后点「发送给 AI」，结果会自动出现在这里，AI 也能直接读取。</p>';
+    body.innerHTML = '<div class="panel"><h2>页面回传记录</h2>' + items + '</div>';
     return;
   }
 
   if (state.tab === 'compose') {
-    titleEl.textContent = '实时语义源稿编译台（50ms 出单文件）';
-    const sample = '---\\ntitle: 我的新想法交互页\\nsubtitle: 用 1/8 Token 的极简语义稿，瞬间生成高审美交互页面\\nmode: auto\\nregister: auto\\n---\\n\\n:::verdict\\nlead: **把复杂逻辑压缩为一页能点、能算、能回传的活文档。**\\nhighlight: SkyShow 实时编译\\ntakeaways:\\n  - 自动继承你的偏好工作方式与视觉谱系\\n  - 100% 离线单文件，随时转发\\n:::\\n\\n:::ask id="next_step" title="接下来你想先推进哪一步？"\\n- 直接接入常用 AI 工具开始日常使用 (推荐)\\n- 继续定制专属视觉主题与团队模板\\n:::';
-    body.innerHTML = '<div class="panel"><h2>写极简语义稿 → 毫秒编译预览</h2><p class="panel-desc">支持 verdict / metrics / topology / plan / sandbox / scene3d / compare / steps / ask 全部积木块。</p>' +
-      '<div class="field"><label for="composeSrc">SkyShow 源稿 (.skyshow.md)</label><textarea id="composeSrc">' + escapeHtml(sample) + '</textarea></div>' +
-      '<div style="margin-top:14px;display:flex;gap:10px;"><button type="button" class="btn btn-primary" id="compileNowBtn">立即编译并预览</button><span id="compileMsg" style="font-size:13px;color:var(--muted);align-self:center;"></span></div></div>';
+    titleEl.textContent = '新建交互页';
+    const sample = '---\\ntitle: 我的新想法\\nsubtitle: 用几行清晰的语义，几毫秒生成可交互页面\\nmode: auto\\nregister: auto\\n---\\n\\n:::verdict\\nlead: **把复杂想法压缩为一页能看懂、能调参、能拍板的活文档。**\\nhighlight: SkyShow 即时生成\\ntakeaways:\\n  - 自动沿用你的偏好风格\\n  - 单文件离线可发给任何人\\n:::\\n\\n:::ask id="next_step" title="接下来先推进哪一步？"\\n- 直接接入常用 AI 工具开始使用 (推荐)\\n- 定制专属品牌视觉风格\\n:::';
+    body.innerHTML = '<div class="panel"><h2>写下几行结构，瞬间生成交互页</h2>' +
+      '<div class="field"><label for="composeSrc">内容源稿</label><textarea id="composeSrc">' + escapeHtml(sample) + '</textarea></div>' +
+      '<div style="margin-top:14px;display:flex;gap:10px;"><button type="button" class="btn btn-primary" id="compileNowBtn">生成并预览</button><span id="compileMsg" style="font-size:13px;color:var(--danger);align-self:center;"></span></div></div>';
     document.getElementById('compileNowBtn').onclick = async () => {
       const source = document.getElementById('composeSrc').value;
       const res = await fetch('/api/compile', {
@@ -372,28 +458,28 @@ function renderStage() {
         body: JSON.stringify({ source }),
       }).then(r => r.json());
       if (!res.ok) {
-        document.getElementById('compileMsg').textContent = '校验未通过：' + (res.validation?.errors?.[0]?.message || res.error || '未知错误');
+        document.getElementById('compileMsg').textContent = res.validation?.errors?.[0]?.message || res.error || '内容格式有误';
         return;
       }
-      toast('编译完成（' + res.compileMs + 'ms）');
+      toast('已生成（' + res.compileMs + 'ms）');
       state.activeWorkId = res.work.id;
       state.tab = 'works';
-      syncTabs();
+      syncTabs(true);
       await fetchAll();
     };
   }
 }
 
 document.querySelectorAll('.nav-tab').forEach(btn => {
-  btn.onclick = () => { state.tab = btn.dataset.tab; syncTabs(); renderRail(); renderStage(); };
+  btn.onclick = () => { state.tab = btn.dataset.tab; syncTabs(true); renderRail(); renderStage(); };
 });
-document.getElementById('openSettingsQuick').onclick = () => { state.tab = 'settings'; syncTabs(); renderRail(); renderStage(); };
 document.getElementById('newComposeBtn').onclick = () => { state.tab = 'compose'; renderRail(); renderStage(); };
 document.getElementById('studioThemeBtn').onclick = () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   document.getElementById('studioThemeBtn').textContent = next === 'dark' ? '浅色' : '深色';
 };
+window.addEventListener('resize', () => syncSeg(document.getElementById('navSeg'), false), { passive: true });
 
 fetchAll();
 </script>

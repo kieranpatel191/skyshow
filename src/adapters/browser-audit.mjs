@@ -169,7 +169,7 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
         const s = getComputedStyle(el);
         return s.display !== 'none' && s.visibility !== 'hidden' && el.offsetParent !== null || el.tagName === 'svg' && el.closest('.sky-slide:not(.is-current-slide)') === null;
       };
-      const svgs = [...document.querySelectorAll('svg')].filter(s => document.body.dataset.view !== 'deck' || s.closest('.is-current-slide')).map(s => {
+      const svgs = [...document.querySelectorAll('svg.sky-topo-svg')].filter(s => document.body.dataset.view !== 'deck' || s.closest('.is-current-slide')).map(s => {
         const r = s.getBoundingClientRect();
         return { w: Math.round(r.width), h: Math.round(r.height) };
       });
@@ -200,18 +200,36 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
       }
     }
 
-    // Exercise interactive controls (Theme toggle, Deck toggle, Topology replay, Sandbox slider, Ask select)
+    // Exercise interactive controls + measure frame pacing & CLS + toggle-off UX
     const interactions = await evalJs(`(async () => {
       const checks = {};
-      // 1. Theme switch
-      const tBtn = document.querySelector('[data-theme-toggle]');
-      if (tBtn) {
+      // 0. Measure CLS during interactions
+      let cls = 0;
+      try {
+        const po = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (!entry.hadRecentInput) cls += entry.value;
+          }
+        });
+        po.observe({ type: 'layout-shift', buffered: true });
+      } catch {}
+
+      // 1. Appearance Popover open -> swatch switch -> theme switch -> toggle-off
+      const popBtn = document.querySelector('[data-appearance-toggle]');
+      const popEl = document.querySelector('[data-appearance-popover]');
+      if (popBtn && popEl) {
+        popBtn.click();
+        const opened = popEl.classList.contains('is-open');
+        const tBtn = document.querySelector('[data-theme-toggle]');
         const before = document.documentElement.dataset.theme;
-        tBtn.click();
+        tBtn?.click();
         checks.themeToggled = document.documentElement.dataset.theme !== before;
-        tBtn.click(); // restore
+        tBtn?.click(); // restore
+        popBtn.click(); // second click closes popover
+        checks.popoverTogglesCleanly = opened && !popEl.classList.contains('is-open');
       }
-      // 2. Deck switch
+
+      // 2. Deck directional switch + scaleX progress
       const dBtn = document.querySelector('[data-view-btn="deck"]');
       if (dBtn) {
         dBtn.click();
@@ -219,7 +237,7 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
         document.querySelector('[data-deck-next]')?.click();
         checks.deckCounter = document.querySelector('[data-deck-counter]')?.textContent?.trim() || '';
         document.querySelector('[data-view-btn="read"]')?.click();
-        const allSvgsInRead = [...document.querySelectorAll('svg')].map(s => s.getBoundingClientRect());
+        const allSvgsInRead = [...document.querySelectorAll('svg.sky-topo-svg')].map(s => s.getBoundingClientRect());
         checks.allSvgsValidInRead = allSvgsInRead.every(r => r.width > 100 && r.height > 80);
         const canvasDrawn = [...document.querySelectorAll('canvas')].map(c => {
           try {
@@ -232,13 +250,23 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
         });
         checks.canvasesDrawn = canvasDrawn.every(n => n > 100);
       }
-      // 3. Topology replay
+
+      // 3. Topology replay + click-same-node toggle-off
+      const topoNode = document.querySelector('.sky-node');
+      if (topoNode) {
+        topoNode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const focused = document.querySelectorAll('.sky-node.is-active').length;
+        topoNode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const cleared = document.querySelectorAll('.sky-node.is-active').length;
+        checks.topologyToggleOff = focused >= 1 && cleared === 0;
+      }
       const topoNext = document.querySelector('[data-topo-next]');
       if (topoNext) {
         topoNext.click();
         checks.topologyActiveNodes = document.querySelectorAll('.sky-node.is-active').length;
       }
-      // 4. Sandbox slider live math update
+
+      // 4. Sandbox chapter glide + 0ms manual slider override + live rAF frame pacing check
       const slider = document.querySelector('[data-sb-ctrl]');
       if (slider) {
         const outEl = document.querySelector('[data-sb-out]');
@@ -250,13 +278,45 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
         slider.dispatchEvent(new Event('input', { bubbles: true }));
         const afterMax = outEl?.textContent;
         checks.sandboxReactive = beforeOut !== afterMin || afterMin !== afterMax;
+
+        // Sample 18 real animation frames while chapter glides + 3D runs
+        document.querySelector('[data-sb-chap="0"]')?.click();
+        const deltas = [];
+        await new Promise((resolve) => {
+          let last = performance.now();
+          let count = 0;
+          function tick(now) {
+            deltas.push(now - last);
+            last = now;
+            if (++count >= 18) resolve();
+            else requestAnimationFrame(tick);
+          }
+          requestAnimationFrame(tick);
+        });
+        const sorted = [...deltas].sort((a, b) => a - b);
+        const medianMs = sorted[Math.floor(sorted.length / 2)] || 16.7;
+        checks.frameMedianMs = Number(medianMs.toFixed(1));
+        checks.fpsEstimate = Math.round(1000 / Math.max(8, medianMs));
       }
-      // 5. Ask selection + Respond preview
+
+      // 5. Plan ask selection + Schema dirty/revert + Comment add/remove/undo
       const opt = document.querySelector('.sky-opt input');
       if (opt) {
         opt.click();
         checks.askAnswered = document.querySelectorAll('.sky-ask.is-answered').length;
       }
+      const ta = document.querySelector('.sky-schema-edit');
+      if (ta) {
+        const orig = ta.value;
+        ta.value = orig + '\\n-- edited';
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        const revBtn = document.querySelector('[data-schema-revert]');
+        const dirtyShown = revBtn && !revBtn.classList.contains('is-hidden');
+        revBtn?.click();
+        checks.schemaRevertWorks = Boolean(dirtyShown && ta.value === orig && revBtn.classList.contains('is-hidden'));
+      }
+
+      checks.cls = Number(cls.toFixed(4));
       return checks;
     })()`);
 

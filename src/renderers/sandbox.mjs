@@ -53,10 +53,12 @@ export function renderSandbox(block) {
   const readoutsHtml = (block.readouts || [])
     .map((r) => {
       const val = initEnv[r.id] ?? 0;
+      const targetNice = r.target ? r.target.replace('..', '–') : '';
       return `<div class="sky-readout" data-sb-readout="${escHtml(r.id)}" data-state="ok">
-        <div class="sky-readout-lbl">${escHtml(r.label)}${r.target ? ` · 理想 ${escHtml(r.target)}` : ''}</div>
+        <div class="sky-readout-lbl">${escHtml(r.label)}</div>
         <div class="sky-readout-num"><span data-sb-out="${escHtml(r.id)}">${escHtml(val)}</span><span style="font-size:13px;font-weight:400;margin-left:3px;color:var(--muted);">${escHtml(r.unit || '')}</span></div>
-        <div class="sky-readout-bar"><div class="sky-readout-fill" data-sb-bar="${escHtml(r.id)}" style="width:50%;"></div></div>
+        <div class="sky-readout-bar"><div class="sky-readout-fill" data-sb-bar="${escHtml(r.id)}" style="transform:scaleX(0.5);"></div></div>
+        ${targetNice ? `<div style="margin-top:5px;font-size:11px;color:var(--muted);">理想 ${escHtml(targetNice)}${escHtml(r.unit || '')}</div>` : ''}
       </div>`;
     })
     .join('');
@@ -64,10 +66,10 @@ export function renderSandbox(block) {
   const scene3dHtml = block.scene3d
     ? `<div class="sky-3d-stage" data-scene3d-wrap>
         <div class="sky-3d-head">
-          <span>${escHtml(block.scene3d.title || '3D 正交剖面 · 拖拽可旋转')}</span>
+          <span>${escHtml(block.scene3d.title || '3D 交互剖面')}</span>
           <div style="display:flex;gap:6px;">
             <button type="button" class="sky-btn" data-3d-cutaway style="padding:2px 8px;font-size:11px;">剖面展开</button>
-            <button type="button" class="sky-btn" data-3d-reset style="padding:2px 8px;font-size:11px;">归位</button>
+            <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-3d-reset style="padding:2px 8px;font-size:11px;">归位</button>
           </div>
         </div>
         <canvas class="sky-3d-canvas" data-scene3d-canvas width="520" height="260" aria-label="${escHtml(block.scene3d.title || '3D 交互剖面')}"></canvas>
@@ -128,10 +130,10 @@ export function renderScene3dStandalone(block) {
     </div>
     <div class="sky-3d-stage" data-standalone-3d="${escHtml(block.id)}" data-scene3d-json="${payload}">
       <div class="sky-3d-head">
-        <span>拖拽旋转视角 · 100% 离线零依赖 3D 正交渲染</span>
+        <span>${escHtml(block.title || '3D 交互剖面')}</span>
         <div style="display:flex;gap:6px;">
           <button type="button" class="sky-btn" data-3d-cutaway style="padding:2px 8px;font-size:11px;">剖面展开</button>
-          <button type="button" class="sky-btn" data-3d-reset style="padding:2px 8px;font-size:11px;">归位</button>
+          <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-3d-reset style="padding:2px 8px;font-size:11px;">归位</button>
         </div>
       </div>
       <canvas class="sky-3d-canvas" data-scene3d-canvas width="920" height="320" aria-label="${escHtml(block.title || '3D 正交视图')}"></canvas>

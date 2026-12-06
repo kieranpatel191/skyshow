@@ -244,10 +244,10 @@ export function renderTopology(block) {
   const stepBar = steps.length
     ? `<div class="sky-topo-bar">
         <div class="sky-step-strip">
-          <button type="button" class="sky-btn" data-topo-prev>上一步</button>
+          <button type="button" class="sky-btn" data-topo-prev aria-label="上一步">‹</button>
           <button type="button" class="sky-btn sky-btn-primary" data-topo-play>回放</button>
-          <button type="button" class="sky-btn" data-topo-next>下一步</button>
-          <button type="button" class="sky-btn" data-topo-reset>重置全景</button>
+          <button type="button" class="sky-btn" data-topo-next aria-label="下一步">›</button>
+          <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-topo-reset>显示全景</button>
         </div>
         <div class="sky-step-strip">
           ${steps
@@ -259,8 +259,8 @@ export function renderTopology(block) {
         </div>
       </div>`
     : `<div class="sky-topo-bar">
-        <span style="font-size:12.5px;color:var(--muted);">点击任意节点查看上下游可达路径与详情</span>
-        <button type="button" class="sky-btn" data-topo-reset>显示全部</button>
+        <span style="font-size:12.5px;color:var(--muted);">轻点节点聚焦上下游链路</span>
+        <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-topo-reset>显示全景</button>
       </div>`;
 
   const diagHtml = (block.diagnosis || []).length
@@ -310,8 +310,10 @@ export function renderTopology(block) {
         </svg>
       </div>
       ${stepBar}
-      <div class="sky-topo-inspector" data-topo-inspector>
-        <span>点击图中节点或按下「回放」，逐步检视关键路径与证据引用。</span>
+      <div class="sky-collapse is-closed" data-topo-inspector-wrap>
+        <div class="sky-collapse-inner">
+          <div class="sky-topo-inspector-inner" data-topo-inspector></div>
+        </div>
       </div>
       ${diagHtml}
     </div>`;
