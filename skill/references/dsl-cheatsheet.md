@@ -58,4 +58,22 @@ chapters:
 scene3d:
   preset: cutaway-machine | title: 3D 剖面视图 | bindFlow: y | bindHeat: x
 :::
+
+:::chart id="c1" kind="curve|bars|phases" title="机制与数据图" xUnit="秒" yUnit="%" zone="25..32" zoneLabel="黄金带"
+- label: 曲线A | tone: ok | points: 0:0, 15:60, 30:92
+# 若为 bars 或 phases：
+- label: 阶段一 | value: 45 | unit: % | tone: accent | note: 说明
+:::
+
+:::cases id="cases1" title="4 类边界场景对照"
+- title: 场景名 | metric: 关键值 | tone: ok|warn|danger|accent | symptom: 现象与根因 | action: 第一优先动作
+:::
+
+:::mockup id="ui1" device="desktop|mobile" title="可点击界面原型" windowTitle="窗口标题"
+state: 状态一
+headline: 界面标题
+body: 说明文字
+- label: 列表项 | value: 状态胶囊 | tone: ok
+actions: 主按钮 | 次按钮
+:::
 ```

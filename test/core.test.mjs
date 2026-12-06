@@ -20,6 +20,7 @@ import { normalizeIR } from '../src/core/ir.mjs';
 import { validateIR } from '../src/core/validator.mjs';
 import { compileManuscript, compileTastingSet } from '../src/core/compiler.mjs';
 import { scanCodebase } from '../src/adapters/codebase-scanner.mjs';
+import { exportEditablePptx } from '../src/adapters/pptx-writer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -164,6 +165,19 @@ test('Visual Ledger rotates auto register to prevent repetition, scoped taste & 
     assert.ok(tasting[0].html.includes('data-layout="monograph"'));
     assert.ok(tasting[1].html.includes('sky-broadsheet-grid'));
     assert.ok(tasting[2].html.includes('sky-cockpit-wrap'));
+
+    // 6. Zero-dep editable .pptx OOXML ZIP export
+    const sampleSrc = fs.readFileSync(path.join(ROOT, 'examples', '04-espresso-causal-lab.skyshow.md'), 'utf8');
+    const sampleIr = normalizeIR(parseManuscript(sampleSrc));
+    const pptxPath = path.join(dir, 'espresso.pptx');
+    const pptxRes = exportEditablePptx(sampleIr, pptxPath);
+    assert.equal(pptxRes.ok, true);
+    assert.ok(pptxRes.slideCount >= 6);
+    const rawZip = fs.readFileSync(pptxPath);
+    assert.equal(rawZip[0], 0x50); // 'P'
+    assert.equal(rawZip[1], 0x4b); // 'K'
+    assert.ok(rawZip.includes(Buffer.from('ppt/presentation.xml')));
+    assert.ok(rawZip.includes(Buffer.from('ppt/slides/slide1.xml')));
   });
 });
 

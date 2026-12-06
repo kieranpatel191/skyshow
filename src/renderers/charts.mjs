@@ -1,0 +1,239 @@
+/**
+ * High-Density Visual Mechanism Renderers:
+ * 1. :::chart (curve / bars / phases) — deterministic pure-SVG data & physics charts
+ * 2. :::cases (small-multiples scenario diagnosis cards)
+ * 3. :::mockup (clickable high-fidelity desktop / mobile / sheet UI prototype)
+ */
+import { escHtml, renderInlineMd } from './blocks.mjs';
+
+function renderCurveChart(block) {
+  const width = 760;
+  const height = 270;
+  const padL = 48;
+  const padR = 24;
+  const padT = 26;
+  const padB = 42;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+
+  const series = block.series || [];
+  const allPts = series.flatMap((s) => s.points || []);
+  const xMin = block.xMin ?? Math.min(0, ...allPts.map((p) => p[0]));
+  const xMax = block.xMax ?? Math.max(10, ...allPts.map((p) => p[0]));
+  const yMin = block.yMin ?? 0;
+  const yMax = block.yMax ?? Math.max(100, ...allPts.map((p) => p[1]));
+
+  const sx = (x) => padL + ((x - xMin) / Math.max(1e-6, xMax - xMin)) * plotW;
+  const sy = (y) => padT + plotH - ((y - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+
+  const toneVar = (t) =>
+    t === 'ok' ? 'var(--ok)' : t === 'warn' ? 'var(--warn)' : t === 'danger' ? 'var(--danger)' : t === 'muted' ? 'var(--muted)' : 'var(--accent)';
+
+  // Subtle horizontal grid ticks (4 steps)
+  const gridLines = [0, 0.25, 0.5, 0.75, 1].map((r) => {
+    const y = padT + plotH * (1 - r);
+    const val = Math.round(yMin + (yMax - yMin) * r);
+    return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${width - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="0.8"/>
+      <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.yUnit || '')}</text>`;
+  });
+
+  // X-axis ticks (5 ticks)
+  const xTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => {
+    const val = Math.round(xMin + (xMax - xMin) * r);
+    const x = sx(val);
+    return `<text x="${x.toFixed(1)}" y="${height - 14}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.xUnit || '')}</text>`;
+  });
+
+  // Optional shaded golden target zone on X axis
+  let zoneSvg = '';
+  if (block.zoneMin !== null && block.zoneMax !== null) {
+    const zx1 = sx(block.zoneMin);
+    const zx2 = sx(block.zoneMax);
+    zoneSvg = `<rect x="${zx1.toFixed(1)}" y="${padT}" width="${Math.max(4, zx2 - zx1).toFixed(1)}" height="${plotH}" fill="var(--ok-soft)" />
+      <line x1="${zx1.toFixed(1)}" y1="${padT}" x2="${zx1.toFixed(1)}" y2="${padT + plotH}" stroke="var(--ok)" stroke-dasharray="3 3" stroke-width="1"/>
+      <line x1="${zx2.toFixed(1)}" y1="${padT}" x2="${zx2.toFixed(1)}" y2="${padT + plotH}" stroke="var(--ok)" stroke-dasharray="3 3" stroke-width="1"/>
+      ${block.zoneLabel ? `<text x="${((zx1 + zx2) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ok)">${escHtml(block.zoneLabel)}</text>` : ''}`;
+  }
+
+  // Smooth Catmull-Rom-like quadratic SVG path per series
+  const seriesSvg = series
+    .map((s) => {
+      const pts = (s.points || []).map(([x, y]) => [sx(x), sy(y)]);
+      if (pts.length < 2) return '';
+      let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+      for (let i = 1; i < pts.length; i++) {
+        const [x0, y0] = pts[i - 1];
+        const [x1, y1] = pts[i];
+        const cx = ((x0 + x1) / 2).toFixed(1);
+        d += ` C ${cx} ${y0.toFixed(1)}, ${cx} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+      }
+      const col = toneVar(s.tone);
+      const dots = pts
+        .map(([px, py]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" fill="var(--canvas)" stroke="${col}" stroke-width="1.6"/>`)
+        .join('');
+      return `<g class="sky-chart-series">
+        <path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>
+        ${dots}
+      </g>`;
+    })
+    .join('\n');
+
+  const legend = series
+    .map(
+      (s) =>
+        `<span class="sky-legend-item"><span class="sky-legend-dot" style="background:${toneVar(s.tone)};"></span>${escHtml(s.label)}</span>`
+    )
+    .join('');
+
+  return `<div class="sky-chart-wrap">
+    ${legend ? `<div class="sky-chart-legend">${legend}</div>` : ''}
+    <svg class="sky-chart-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escHtml(block.title || '趋势曲线图')}">
+      ${zoneSvg}
+      ${gridLines.join('\n')}
+      <line x1="${padL}" y1="${padT + plotH}" x2="${width - padR}" y2="${padT + plotH}" stroke="var(--line-strong)" stroke-width="1"/>
+      ${xTicks.join('\n')}
+      ${seriesSvg}
+    </svg>
+  </div>`;
+}
+
+function renderBarChart(block) {
+  const items = block.bars || [];
+  const maxVal = Math.max(1, ...items.map((b) => Math.abs(b.value || 0)));
+  const rows = items
+    .map((b) => {
+      const ratio = Math.max(0.03, Math.min(1, Math.abs(b.value || 0) / maxVal));
+      return `<div class="sky-bar-row" data-tone="${escHtml(b.tone || 'accent')}">
+        <div class="sky-bar-meta">
+          <span class="sky-bar-label">${escHtml(b.label)}</span>
+          <span class="sky-bar-val">${escHtml(b.display || b.value)}${escHtml(b.unit || '')}${b.note ? ` <span class="sky-bar-note">· ${escHtml(b.note)}</span>` : ''}</span>
+        </div>
+        <div class="sky-bar-track"><div class="sky-bar-fill" style="transform:scaleX(${ratio.toFixed(4)});"></div></div>
+      </div>`;
+    })
+    .join('');
+  return `<div class="sky-chart-wrap sky-bars-wrap">${rows}</div>`;
+}
+
+function renderPhasesChart(block) {
+  const items = block.bars || [];
+  const total = Math.max(1, items.reduce((s, b) => s + Math.max(1, b.value || 0), 0));
+  const segs = items
+    .map((b) => {
+      const pct = ((Math.max(1, b.value || 0) / total) * 100).toFixed(1);
+      return `<div class="sky-phase-seg" data-tone="${escHtml(b.tone || 'accent')}" style="flex:${Math.max(1, b.value || 0)};" title="${escHtml(b.label)} (${pct}%)">
+        <span>${escHtml(b.label)}</span>
+      </div>`;
+    })
+    .join('');
+  const details = items
+    .map(
+      (b) => `<div class="sky-phase-item" data-tone="${escHtml(b.tone || 'accent')}">
+      <div class="sky-phase-title"><span class="sky-phase-dot"></span>${escHtml(b.label)} · ${escHtml(b.display || b.value)}${escHtml(b.unit || '')}</div>
+      ${b.note ? `<div class="sky-phase-note">${renderInlineMd(b.note)}</div>` : ''}
+    </div>`
+    )
+    .join('');
+  return `<div class="sky-chart-wrap sky-phases-wrap">
+    <div class="sky-phase-track">${segs}</div>
+    <div class="sky-phase-grid">${details}</div>
+  </div>`;
+}
+
+export function renderChart(block) {
+  const inner =
+    block.kind === 'bars'
+      ? renderBarChart(block)
+      : block.kind === 'phases'
+      ? renderPhasesChart(block)
+      : renderCurveChart(block);
+  return `<div class="sky-sec-head">
+      <div>
+        <h2 class="sky-sec-title">${escHtml(block.title || '机制与数据图')}</h2>
+        ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
+      </div>
+      <button type="button" class="sky-comment-trigger" data-comment-target="${escHtml(block.title || block.id)}">批注</button>
+    </div>
+    ${inner}`;
+}
+
+export function renderCases(block) {
+  const cards = (block.items || [])
+    .map(
+      (c) => `<article class="sky-case" data-tone="${escHtml(c.tone || 'neutral')}">
+      <div class="sky-case-head">
+        <span class="sky-case-title">${escHtml(c.title)}</span>
+        ${c.metric ? `<span class="sky-case-metric">${escHtml(c.metric)}</span>` : ''}
+      </div>
+      ${c.symptom ? `<div class="sky-case-body">${renderInlineMd(c.symptom)}</div>` : ''}
+      ${c.action ? `<div class="sky-case-action">${renderInlineMd(c.action)}</div>` : ''}
+    </article>`
+    )
+    .join('');
+  return `<div class="sky-sec-head">
+      <div>
+        <h2 class="sky-sec-title">${escHtml(block.title || '典型场景对照')}</h2>
+        ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
+      </div>
+      <button type="button" class="sky-comment-trigger" data-comment-target="${escHtml(block.title || block.id)}">批注</button>
+    </div>
+    <div class="sky-cases-grid">${cards}</div>`;
+}
+
+export function renderMockup(block) {
+  const device = block.device || 'desktop';
+  const states = block.states || [];
+  const tabsHtml =
+    states.length > 1
+      ? `<div class="sky-seg" data-seg data-mock-seg="${escHtml(block.id)}" role="group" aria-label="交互状态预览">
+          <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
+          ${states
+            .map(
+              (s, idx) =>
+                `<button type="button" data-mock-tab="${idx}" aria-pressed="${idx === 0 ? 'true' : 'false'}">${escHtml(s.tab || `状态 ${idx + 1}`)}</button>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  const panesHtml = states
+    .map((s, idx) => {
+      const itemsHtml = (s.rows || [])
+        .map(
+          (r) => `<div class="sky-mock-row">
+          <span>${renderInlineMd(r.label)}</span>
+          <span class="sky-mock-pill" data-tone="${escHtml(r.tone || 'neutral')}">${escHtml(r.value || '')}</span>
+        </div>`
+        )
+        .join('');
+      const actionsHtml = (s.actions || [])
+        .map(
+          (a, ai) =>
+            `<button type="button" class="sky-btn${ai === 0 ? ' sky-btn-primary' : ''}" data-mock-action="${escHtml(a)}">${escHtml(a)}</button>`
+        )
+        .join('');
+      return `<div class="sky-mock-pane${idx === 0 ? ' is-active' : ''}" data-mock-pane="${idx}">
+        ${s.headline ? `<div class="sky-mock-headline">${renderInlineMd(s.headline)}</div>` : ''}
+        ${s.body ? `<p class="sky-mock-desc">${renderInlineMd(s.body)}</p>` : ''}
+        ${itemsHtml ? `<div class="sky-mock-list">${itemsHtml}</div>` : ''}
+        ${actionsHtml ? `<div class="sky-mock-actions">${actionsHtml}</div>` : ''}
+      </div>`;
+    })
+    .join('');
+
+  return `<div class="sky-sec-head">
+      <div>
+        <h2 class="sky-sec-title">${escHtml(block.title || '界面交互原型')}</h2>
+        ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
+      </div>
+      ${tabsHtml}
+    </div>
+    <div class="sky-mock-device" data-device="${escHtml(device)}" data-mockup-root="${escHtml(block.id)}">
+      <div class="sky-mock-chrome">
+        <span class="sky-mock-dots"><i></i><i></i><i></i></span>
+        <span class="sky-mock-bar-title">${escHtml(block.windowTitle || block.title || '原型预览')}</span>
+        <span class="sky-mock-live-tag" data-mock-feedback>可点击体验</span>
+      </div>
+      <div class="sky-mock-stage">${panesHtml}</div>
+    </div>`;
+}

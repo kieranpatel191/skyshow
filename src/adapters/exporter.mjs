@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withHeadlessChrome } from './browser-audit.mjs';
+import { exportEditablePptx } from './pptx-writer.mjs';
+
+export { exportEditablePptx };
 
 export function exportMarkdownSummary(ir) {
   const lines = [`# ${ir.meta.title}`, ''];

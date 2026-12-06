@@ -14,9 +14,10 @@ description: >-
    - 调用 MCP 工具 `skyshow_get_preferences`（或 CLI `skyshow config show`），获取用户当前首选工作方式（`preferredMode`）、分场景视觉风格（`modeRegisters`）、品味笔记（`tasteNotes`）与最近外观账本（`recentLedger`）。
    - 若用户在对话中明确表达了审美偏好（「太素了」「方案类保持浅色」），用 `skyshow_add_taste_note` 逐字记入本机品味档案。
 
-2. **按需查阅极简语法表**
+2. **按需查阅极简语法表与内容厚度底线**
    - 仅在需要核对积木块字段时读取 [references/dsl-cheatsheet.md](./references/dsl-cheatsheet.md)。
-   - 保持源稿精炼：首屏先给 `:::verdict` 结论，再用最贴合题材的交互块（`:::topology` / `:::plan` / `:::sandbox` / `:::compare` / `:::steps` / `:::ask`）。
+   - **出版级信息厚度（绝不交空壳页）**：外框克制但内容必须丰满扎实——围绕主题自然组合 4–6 个互补积木块（例如：`:::verdict` 结论 + `:::metrics` 指标 + `:::chart` 机制曲线/耗时条 + 主交互舞台 `:::topology` / `:::sandbox` / `:::mockup` / `:::plan` + `:::cases` 边界案例对照）。
+   - **一源多投省 Token 原则**：永远只写一份 `.skyshow.md` 源稿（~600–1,200 Token），由本地编译器零额外 Token 投影出 3 套结构骨架（社论/双栏/展台）、16:9 演示模式、可编辑 `.pptx`、矢量 PDF 与 2x PNG；绝不为了出 PPT 或对比图让模型重写多遍内容。
 
 3. **编译并过门禁**
    - 调用 MCP `skyshow_compile`（或 CLI `skyshow compile <file.skyshow.md>`）。

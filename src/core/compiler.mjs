@@ -24,6 +24,7 @@ import {
 import { renderTopology } from '../renderers/topology.mjs';
 import { renderPlanTree } from '../renderers/plan-tree.mjs';
 import { renderSandbox, renderScene3dStandalone } from '../renderers/sandbox.mjs';
+import { renderChart, renderCases, renderMockup } from '../renderers/charts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let cachedClientJs = null;
@@ -57,6 +58,12 @@ function renderBlockHtml(block, baseDir = '') {
       return renderCode(block);
     case 'ask':
       return renderAskCard(block);
+    case 'chart':
+      return renderChart(block);
+    case 'cases':
+      return renderCases(block);
+    case 'mockup':
+      return renderMockup(block);
     case 'prose':
     default:
       return renderMarkdownProse(block.markdown || '', baseDir);
@@ -64,7 +71,7 @@ function renderBlockHtml(block, baseDir = '') {
 }
 
 function pickHeroBlockIndex(blocks) {
-  const priority = ['sandbox', 'scene3d', 'topology', 'plan', 'compare', 'steps'];
+  const priority = ['sandbox', 'scene3d', 'topology', 'mockup', 'plan', 'chart', 'compare', 'steps'];
   for (const kind of priority) {
     const idx = blocks.findIndex((b) => b.type === kind);
     if (idx !== -1) return idx;
@@ -81,6 +88,9 @@ function getBlockAnchorTitle(b, idx) {
     plan: '实施方案',
     sandbox: '互动实验',
     scene3d: '3D 剖面',
+    chart: '机制曲线',
+    cases: '典型场景',
+    mockup: '交互原型',
     compare: '核心对比',
     steps: '演进路径',
     ask: '待拍板决策',

@@ -31,7 +31,7 @@ import { normalizeIR } from '../core/ir.mjs';
 import { compileManuscript, compileTastingSet } from '../core/compiler.mjs';
 import { scanCodebase } from '../adapters/codebase-scanner.mjs';
 import { findChromeBinary, auditHtmlPage } from '../adapters/browser-audit.mjs';
-import { exportMarkdownSummary, exportPng, exportPdf } from '../adapters/exporter.mjs';
+import { exportMarkdownSummary, exportPng, exportPdf, exportEditablePptx } from '../adapters/exporter.mjs';
 import { emitMotionCss } from '../themes/motion.mjs';
 
 function readJsonBody(req) {
@@ -167,6 +167,24 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 .pop-item:hover { background: var(--surface); color: var(--ink); }
 .pop-sep { height: 1px; background: var(--line); margin: 5px 4px; }
 
+/* 1:1 Live Direction Filmstrip (Shown naturally for unlocked works; folds away on lock!) */
+.dir-strip-wrap {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.dir-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 7px 20px;
+}
+.dir-strip-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dir-hint { font-size: 12px; color: var(--muted); }
+.dir-strip-right { display: flex; align-items: center; gap: 7px; }
+.dir-kbd { font-family: var(--font-mono); font-size: 10.5px; opacity: 0.55; margin-right: 4px; }
+
 /* 3-Direction Structural Tasting Grid (1240px Desktop Viewport Scaled Cleanly!) */
 .tasting-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 14px; height: 100%; min-height: 560px; background: var(--bg); animation: studioEnter var(--dur-base) var(--ease-spring); }
 .tasting-col { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas); min-width: 0; }
@@ -263,10 +281,11 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
     <header class="stage-bar">
       <div class="stage-title" id="stageTitle">SkyShow</div>
       <div class="stage-actions" id="stageActions">
-        <button type="button" class="btn" id="tastingBtn" aria-pressed="false" style="display:none;">三方向对比</button>
+        <button type="button" class="btn" id="layoutPillBtn" aria-expanded="false" style="display:none;">切换版式 ▾</button>
         <button type="button" class="btn" id="exportToggleBtn" aria-expanded="false" style="display:none;">导出 ▾</button>
         <div class="pop-menu" id="exportMenu" role="menu">
           <button type="button" class="pop-item" data-exp="html"><span>离线单文件 HTML</span><span class="pill">秒出</span></button>
+          <button type="button" class="pop-item" data-exp="pptx"><span>可编辑 PPTX</span><span class="pill pill-accent">16:9</span></button>
           <button type="button" class="pop-item" data-exp="png"><span>高清图片 PNG</span><span class="pill">2x</span></button>
           <button type="button" class="pop-item" data-exp="pdf"><span>矢量长页 PDF</span><span class="pill">印刷</span></button>
           <button type="button" class="pop-item" data-exp="deck-pdf"><span>16:9 幻灯片 PDF</span><span class="pill">演示</span></button>
@@ -277,6 +296,25 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
         <a class="btn" id="openNewTabBtn" href="#" target="_blank" style="text-decoration:none;display:none;">新窗口打开</a>
       </div>
     </header>
+    <div class="sky-collapse is-closed dir-strip-wrap" id="dirStripWrap">
+      <div class="sky-collapse-inner">
+        <div class="dir-strip">
+          <div class="dir-strip-left">
+            <div class="sky-seg" id="dirSeg">
+              <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
+              <button type="button" class="nav-tab is-active" style="padding:4px 11px;" data-dir-pick="monograph-editorial"><span class="dir-kbd">1</span>博物社论</button>
+              <button type="button" class="nav-tab" style="padding:4px 11px;" data-dir-pick="broadsheet-swiss"><span class="dir-kbd">2</span>瑞士双栏</button>
+              <button type="button" class="nav-tab" style="padding:4px 11px;" data-dir-pick="cockpit-rams"><span class="dir-kbd">3</span>仪表展台</button>
+            </div>
+            <span class="dir-hint" id="dirHint">单栏纵深叙事：先给判断，再逐屏展开</span>
+          </div>
+          <div class="dir-strip-right">
+            <button type="button" class="btn" id="tastingBtn" aria-pressed="false">并排同看</button>
+            <button type="button" class="btn btn-primary" id="lockDirBtn">就用这版 ✓</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <section class="stage-body" id="stageBody"></section>
   </main>
 </div>
@@ -286,7 +324,12 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 const MODE_META = ${modeMetaJson};
 const REGISTER_META = ${regMetaJson};
 const CONCRETE_MODES = ${concreteJson};
-let state = { tab: 'works', works: [], config: null, feedback: [], activeWorkId: null, showAdvanced: false, tasting: false, composeKind: 'manuscript' };
+const DIRECTIONS = [
+  { id: 'monograph-editorial', short: '社论长卷', title: '方向 A · 博物社论', sub: '单栏纵深叙事：先给判断，再逐屏展开 · 东方静奢', layout: 'monograph', reg: 'editorial', theme: 'light' },
+  { id: 'broadsheet-swiss', short: '瑞士双栏', title: '方向 B · 瑞士双栏', sub: '左栏粘性锁结论与目录 × 右屏直出主图 · 瑞士网格', layout: 'broadsheet', reg: 'swiss', theme: 'light' },
+  { id: 'cockpit-rams', short: '仪表展台', title: '方向 C · 仪表展台', sub: '翻转阅读动线：互动主角顶置首屏 C 位 · 精密仪器', layout: 'cockpit', reg: 'rams', theme: 'dark' },
+];
+let state = { tab: 'works', works: [], config: null, feedback: [], activeWorkId: null, showAdvanced: false, tasting: false, stripManualOpen: false, previewDirId: null, composeKind: 'manuscript' };
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -362,7 +405,7 @@ function renderRail() {
     const modeLabel = (MODE_META[w.mode] && MODE_META[w.mode].short) || w.mode || '作品';
     btn.innerHTML = '<div class="work-title">' + escapeHtml(w.title) + '</div>' +
       '<div class="work-meta"><span>' + escapeHtml(modeLabel) + '</span><span>' + escapeHtml(REGISTER_META[w.register]?.short || w.register || '') + '</span></div>';
-    btn.onclick = () => { state.tab = 'works'; state.tasting = false; state.activeWorkId = w.id; syncTabs(true); renderRail(); renderStage(); };
+    btn.onclick = () => { state.tab = 'works'; state.tasting = false; state.stripManualOpen = false; state.previewDirId = null; state.activeWorkId = w.id; syncTabs(true); renderRail(); renderStage(); };
     list.appendChild(btn);
   }
   const sum = document.getElementById('prefSummary');
@@ -379,10 +422,19 @@ function syncTabs(animate) {
   syncSeg(document.getElementById('navSeg'), animate);
 }
 
+function getActiveDirMeta(w) {
+  if (state.previewDirId) return DIRECTIONS.find(d => d.id === state.previewDirId) || DIRECTIONS[0];
+  if (w?.layout === 'broadsheet') return DIRECTIONS[1];
+  if (w?.layout === 'cockpit') return DIRECTIONS[2];
+  return DIRECTIONS[0];
+}
+
 function renderStage() {
   const body = document.getElementById('stageBody');
   const titleEl = document.getElementById('stageTitle');
   const openBtn = document.getElementById('openNewTabBtn');
+  const layoutPill = document.getElementById('layoutPillBtn');
+  const stripWrap = document.getElementById('dirStripWrap');
   const tastingBtn = document.getElementById('tastingBtn');
   const exportBtn = document.getElementById('exportToggleBtn');
   setExportOpen(false);
@@ -391,24 +443,36 @@ function renderStage() {
     const w = state.works.find(x => x.id === state.activeWorkId);
     if (!w) {
       titleEl.textContent = 'SkyShow';
-      openBtn.style.display = tastingBtn.style.display = exportBtn.style.display = 'none';
+      openBtn.style.display = layoutPill.style.display = exportBtn.style.display = 'none';
+      stripWrap.classList.add('is-closed');
       body.innerHTML = '<div class="panel"><h2>开始你的第一个交互页</h2><p class="panel-desc">点左下角「+ 新建」，或直接在对话里让 AI 为你生成。</p></div>';
       return;
     }
     titleEl.textContent = w.title;
-    const url = '/works/' + encodeURIComponent(w.id) + '.html?v=' + Date.now();
-    openBtn.href = url;
+    const canPickDir = Boolean(w.hasSource || w.srcPath);
+    const activeDir = getActiveDirMeta(w);
+    const pinnedLayout = state.config?.defaultLayout && state.config.defaultLayout !== 'auto';
+    const shouldShowStrip = canPickDir && (state.stripManualOpen || state.tasting || (!w.directionLocked && !pinnedLayout));
+
     openBtn.style.display = exportBtn.style.display = 'inline-flex';
-    tastingBtn.style.display = (w.hasSource || w.srcPath) ? 'inline-flex' : 'none';
+    layoutPill.style.display = canPickDir ? 'inline-flex' : 'none';
+    layoutPill.textContent = activeDir.short + ' ▾';
+    layoutPill.setAttribute('aria-expanded', shouldShowStrip ? 'true' : 'false');
+    stripWrap.classList.toggle('is-closed', !shouldShowStrip);
     tastingBtn.setAttribute('aria-pressed', state.tasting ? 'true' : 'false');
+    tastingBtn.textContent = state.tasting ? '返回 1:1 大图' : '并排同看';
+
+    document.querySelectorAll('[data-dir-pick]').forEach(b => b.classList.toggle('is-active', b.dataset.dirPick === activeDir.id));
+    document.getElementById('dirHint').textContent = activeDir.sub;
+    if (shouldShowStrip) requestAnimationFrame(() => syncSeg(document.getElementById('dirSeg'), true));
+
+    const previewUrl = state.previewDirId
+      ? '/works/' + encodeURIComponent(w.id) + '.tasting/' + encodeURIComponent(state.previewDirId) + '.html?v=' + Date.now()
+      : '/works/' + encodeURIComponent(w.id) + '.html?v=' + Date.now();
+    openBtn.href = previewUrl;
 
     if (state.tasting) {
-      const dirs = [
-        { id: 'monograph-editorial', title: '方向 A · 博物社论', sub: '单栏纵深叙事：先给判断，再逐屏展开 · 东方静奢', layout: 'monograph', reg: 'editorial', theme: 'light' },
-        { id: 'broadsheet-swiss', title: '方向 B · 瑞士双栏', sub: '左栏粘性锁结论与目录 × 右屏直出主图 · 瑞士网格', layout: 'broadsheet', reg: 'swiss', theme: 'light' },
-        { id: 'cockpit-rams', title: '方向 C · 仪表展台', sub: '翻转阅读动线：互动主角顶置首屏 C 位 · 精密仪器', layout: 'cockpit', reg: 'rams', theme: 'dark' },
-      ];
-      body.innerHTML = '<div class="tasting-grid">' + dirs.map(d => {
+      body.innerHTML = '<div class="tasting-grid">' + DIRECTIONS.map(d => {
         const srcUrl = '/works/' + encodeURIComponent(w.id) + '.tasting/' + d.id + '.html?v=' + Date.now();
         return '<div class="tasting-col">' +
           '<div class="tasting-head">' +
@@ -443,11 +507,14 @@ function renderStage() {
               layout: btn.dataset.adoptLayout,
               register: btn.dataset.adoptReg,
               theme: btn.dataset.adoptTheme,
+              lock: true,
             }),
           }).then(r => r.json());
           if (res.ok) {
             state.tasting = false;
-            toast('已切换并保存该结构与视觉方案');
+            state.stripManualOpen = false;
+            state.previewDirId = null;
+            toast('已锁定该版式与气质');
             await fetchAll();
           }
         };
@@ -455,13 +522,14 @@ function renderStage() {
       return;
     }
 
-    body.innerHTML = '<iframe class="preview-frame" id="previewFrame" src="' + url + '" title="' + escapeHtml(w.title) + '"></iframe>';
+    body.innerHTML = '<iframe class="preview-frame" id="previewFrame" src="' + previewUrl + '" title="' + escapeHtml(w.title) + '"></iframe>';
     const fr = document.getElementById('previewFrame');
     fr.addEventListener('load', () => fr.classList.add('is-ready'));
     return;
   }
 
-  openBtn.style.display = tastingBtn.style.display = exportBtn.style.display = 'none';
+  openBtn.style.display = layoutPill.style.display = exportBtn.style.display = 'none';
+  stripWrap.classList.add('is-closed');
 
   if (state.tab === 'settings') {
     titleEl.textContent = '偏好设置';
@@ -707,10 +775,58 @@ function renderStage() {
 }
 
 document.querySelectorAll('.nav-tab[data-tab]').forEach(btn => {
-  btn.onclick = () => { state.tab = btn.dataset.tab; state.tasting = false; syncTabs(true); renderRail(); renderStage(); };
+  btn.onclick = () => { state.tab = btn.dataset.tab; state.tasting = false; state.stripManualOpen = false; syncTabs(true); renderRail(); renderStage(); };
 });
 document.getElementById('newComposeBtn').onclick = () => { state.tab = 'compose'; state.tasting = false; renderRail(); renderStage(); };
-document.getElementById('tastingBtn').onclick = () => { state.tasting = !state.tasting; renderStage(); };
+document.getElementById('layoutPillBtn').onclick = () => {
+  const wrap = document.getElementById('dirStripWrap');
+  const isClosed = wrap.classList.contains('is-closed');
+  state.stripManualOpen = isClosed;
+  if (!isClosed) state.tasting = false;
+  renderStage();
+};
+document.getElementById('tastingBtn').onclick = () => { state.tasting = !state.tasting; state.stripManualOpen = true; renderStage(); };
+document.querySelectorAll('[data-dir-pick]').forEach(btn => {
+  btn.onclick = () => {
+    state.previewDirId = btn.dataset.dirPick;
+    state.tasting = false;
+    state.stripManualOpen = true;
+    renderStage();
+  };
+});
+document.getElementById('lockDirBtn').onclick = async () => {
+  const w = state.works.find(x => x.id === state.activeWorkId);
+  if (!w) return;
+  const d = getActiveDirMeta(w);
+  const res = await fetch('/api/apply-style', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workId: w.id, layout: d.layout, register: d.reg, theme: d.theme, lock: true }),
+  }).then(r => r.json());
+  if (res.ok) {
+    state.tasting = false;
+    state.stripManualOpen = false;
+    state.previewDirId = null;
+    toast('已锁定「' + d.short + '」版式，随时可点右上角胶囊切换');
+    await fetchAll();
+  }
+};
+document.addEventListener('keydown', (e) => {
+  if (state.tab !== 'works') return;
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const wrap = document.getElementById('dirStripWrap');
+  if (wrap.classList.contains('is-closed')) return;
+  if (e.key === '1' || e.key === '2' || e.key === '3') {
+    const picked = DIRECTIONS[Number(e.key) - 1];
+    if (picked) {
+      state.previewDirId = picked.id;
+      state.tasting = false;
+      state.stripManualOpen = true;
+      renderStage();
+    }
+  }
+});
 document.getElementById('exportToggleBtn').onclick = (e) => {
   e.stopPropagation();
   const menu = document.getElementById('exportMenu');
@@ -977,6 +1093,7 @@ export function startStudioServer(options = {}) {
           layout: resComp.ir.style.layout,
           register: body.register,
           theme: body.theme,
+          directionLocked: body.lock !== false,
           htmlPath: targetHtml,
           srcPath,
         });
@@ -1006,6 +1123,14 @@ export function startStudioServer(options = {}) {
           const ir = normalizeIR(parseManuscript(fs.readFileSync(srcPath, 'utf8')));
           const filename = `${safeId}.md`;
           fs.writeFileSync(path.join(exportDir, filename), exportMarkdownSummary(ir), 'utf8');
+          sendJson(res, 200, { ok: true, filename, downloadUrl: `/exports/${encodeURIComponent(filename)}` });
+          return;
+        }
+        if (fmt === 'pptx') {
+          if (!srcPath) { sendJson(res, 400, { ok: false, error: '该作品缺少源稿，无法生成 PPTX' }); return; }
+          const ir = normalizeIR(parseManuscript(fs.readFileSync(srcPath, 'utf8')));
+          const filename = `${safeId}.pptx`;
+          exportEditablePptx(ir, path.join(exportDir, filename));
           sendJson(res, 200, { ok: true, filename, downloadUrl: `/exports/${encodeURIComponent(filename)}` });
           return;
         }
@@ -1062,7 +1187,14 @@ export function startStudioServer(options = {}) {
         const fpath = path.join(ensureHomeDir(), 'exports', fname);
         if (fs.existsSync(fpath)) {
           const ext = path.extname(fname).toLowerCase();
-          const mime = ext === '.pdf' ? 'application/pdf' : ext === '.png' ? 'image/png' : 'text/markdown; charset=utf-8';
+          const mime =
+            ext === '.pdf'
+              ? 'application/pdf'
+              : ext === '.pptx'
+              ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+              : ext === '.png'
+              ? 'image/png'
+              : 'text/markdown; charset=utf-8';
           res.writeHead(200, {
             'Content-Type': mime,
             'Content-Disposition': `attachment; filename="${fname}"`,

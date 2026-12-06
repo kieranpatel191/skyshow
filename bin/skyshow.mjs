@@ -25,7 +25,7 @@ import { validateIR } from '../src/core/validator.mjs';
 import { compileManuscript } from '../src/core/compiler.mjs';
 import { scanCodebase } from '../src/adapters/codebase-scanner.mjs';
 import { auditHtmlPage } from '../src/adapters/browser-audit.mjs';
-import { exportMarkdownSummary, exportPng, exportPdf, exportDeckFrames } from '../src/adapters/exporter.mjs';
+import { exportMarkdownSummary, exportPng, exportPdf, exportDeckFrames, exportEditablePptx } from '../src/adapters/exporter.mjs';
 import { startStudioServer } from '../src/studio/server.mjs';
 import { startMcpStdioServer } from '../src/mcp/server.mjs';
 
@@ -63,7 +63,7 @@ function printHelp() {
   skyshow validate <file.skyshow.md>
   skyshow scan <repoDir> [--out <out.html>]
   skyshow audit <file.html> [--shots <dir>]
-  skyshow export <file> --format pdf|deck-pdf|png|md|deck-frames --out <path>
+  skyshow export <file> --format pptx|pdf|deck-pdf|png|md|deck-frames --out <path>
   skyshow config [show | set <key> <val>] [--json]
   skyshow taste [list | add "<品味原话>" [--scope global|plan|...]]
   skyshow ledger
@@ -252,6 +252,10 @@ async function main() {
       fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
       fs.writeFileSync(path.resolve(out), md, 'utf8');
       console.log(JSON.stringify({ ok: true, format: 'md', outputPath: path.resolve(out) }));
+    } else if (fmt === 'pptx') {
+      const ir = normalizeIR(parseManuscript(fs.readFileSync(path.resolve(file), 'utf8')));
+      const r = exportEditablePptx(ir, out);
+      console.log(JSON.stringify(r, null, 2));
     } else if (fmt === 'png') {
       const r = await exportPng(file, out, { fullPage: Boolean(flags.full) });
       console.log(JSON.stringify(r, null, 2));

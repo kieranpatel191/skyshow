@@ -424,6 +424,121 @@ function parseAskBlock(lines, attrs) {
   };
 }
 
+function parseChartBlock(lines, attrs) {
+  let zoneMin = null;
+  let zoneMax = null;
+  if (attrs.zone && attrs.zone.includes('..')) {
+    const [a, b] = attrs.zone.split('..').map(Number);
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      zoneMin = a;
+      zoneMax = b;
+    }
+  }
+  const block = {
+    type: 'chart',
+    id: attrs.id || 'chart',
+    kind: attrs.kind || 'curve',
+    title: attrs.title || '机制与数据图',
+    caption: attrs.caption || '',
+    xUnit: attrs.xUnit || '',
+    yUnit: attrs.yUnit || '',
+    zoneMin,
+    zoneMax,
+    zoneLabel: attrs.zoneLabel || '',
+    series: [],
+    bars: [],
+  };
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t || t.startsWith('#')) continue;
+    if (!t.startsWith('-')) continue;
+    const { obj, positional } = parseKvFields(t.replace(/^-\s*/, ''));
+    if (obj.points) {
+      const pts = obj.points
+        .split(/[,，]/)
+        .map((pair) => pair.trim().split(':').map(Number))
+        .filter((p) => p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+      block.series.push({
+        label: obj.label || positional[0] || '曲线',
+        tone: obj.tone || 'accent',
+        points: pts,
+      });
+    } else {
+      block.bars.push({
+        label: obj.label || positional[0] || '',
+        value: Number(obj.value ?? positional[1] ?? 0),
+        display: obj.display || '',
+        unit: obj.unit || '',
+        note: obj.note || positional[2] || '',
+        tone: obj.tone || 'accent',
+      });
+    }
+  }
+  return block;
+}
+
+function parseCasesBlock(lines, attrs) {
+  const items = [];
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t.startsWith('-')) continue;
+    const { obj, positional } = parseKvFields(t.replace(/^-\s*/, ''));
+    items.push({
+      title: obj.title || positional[0] || '',
+      metric: obj.metric || '',
+      tone: obj.tone || 'neutral',
+      symptom: obj.symptom || obj.detail || positional[1] || '',
+      action: obj.action || obj.fix || positional[2] || '',
+    });
+  }
+  return {
+    type: 'cases',
+    id: attrs.id || 'cases',
+    title: attrs.title || '典型场景对照',
+    caption: attrs.caption || '',
+    items,
+  };
+}
+
+function parseMockupBlock(lines, attrs) {
+  const states = [];
+  let cur = null;
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t || t.startsWith('#')) continue;
+    if (t.startsWith('state:')) {
+      cur = { tab: t.slice(6).trim(), headline: '', body: '', rows: [], actions: [] };
+      states.push(cur);
+      continue;
+    }
+    if (!cur) {
+      cur = { tab: '默认态', headline: '', body: '', rows: [], actions: [] };
+      states.push(cur);
+    }
+    if (t.startsWith('headline:')) cur.headline = t.slice(9).trim();
+    else if (t.startsWith('body:')) cur.body = t.slice(5).trim();
+    else if (t.startsWith('actions:')) {
+      cur.actions = t.slice(8).split('|').map((s) => s.trim()).filter(Boolean);
+    } else if (t.startsWith('-')) {
+      const { obj, positional } = parseKvFields(t.replace(/^-\s*/, ''));
+      cur.rows.push({
+        label: obj.label || positional[0] || '',
+        value: obj.value || positional[1] || '',
+        tone: obj.tone || 'neutral',
+      });
+    }
+  }
+  return {
+    type: 'mockup',
+    id: attrs.id || 'mockup',
+    device: attrs.device || 'desktop',
+    title: attrs.title || '界面交互原型',
+    windowTitle: attrs.windowTitle || '',
+    caption: attrs.caption || '',
+    states,
+  };
+}
+
 function parseCodeBlock(lines, attrs) {
   return {
     type: 'code',
@@ -475,6 +590,9 @@ export function parseManuscript(source) {
       else if (btype === 'steps') blocks.push(parseStepsBlock(inner, attrs));
       else if (btype === 'ask') blocks.push(parseAskBlock(inner, attrs));
       else if (btype === 'code') blocks.push(parseCodeBlock(inner, attrs));
+      else if (btype === 'chart') blocks.push(parseChartBlock(inner, attrs));
+      else if (btype === 'cases') blocks.push(parseCasesBlock(inner, attrs));
+      else if (btype === 'mockup') blocks.push(parseMockupBlock(inner, attrs));
       else blocks.push({ type: 'prose', markdown: inner.join('\n') });
       continue;
     }

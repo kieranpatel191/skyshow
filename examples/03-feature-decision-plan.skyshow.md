@@ -1,22 +1,53 @@
 ---
-title: 定时发送能力 · 双向交互实施方案树
-subtitle: 折叠即一分钟高管摘要，展开直达代码行与数据库表；直接在页面里拍板选项、修改 Schema 并一键回传 AI
+title: 定时发送能力 · 高保真原型与双向决策方案树
+subtitle: 先点一下可交互原型确认手感，再按「概览 / 标准 / 全部」逐层钻取到代码与 SQL；选完方案直接一键回传 AI 动工
 mode: plan
 register: editorial
 theme: light
 author: 产品与架构协同
-tags: 决策方案树, 双向回传, RFC
+tags: 交互原型, 决策方案树, 双向回传
 ---
 
 :::verdict
-lead: **新增「定时发送」不触碰现有即时发送主链路，通过独立定时任务表 + 幂等扫描器零风险落地。**
-highlight: 预计改动 +4 新文件 / ~3 现有文件 · 含 3 项待拍板决策
+lead: **新增「定时发送」完全不改动现有即时发送主链路，通过独立定时表 + CAS 原子扫描器零风险落地。**
+highlight: 改动范围 +4 新文件 / ~3 旧文件 · 3 项关键决策待拍板
 takeaways:
-  - 顶层完全按用户可感知的行为拆分，无需读代码即可判断方案是否符合直觉
-  - 底部悬浮条实时汇总你的选择、Schema 编辑与页面批注，点击「确认并回传」即可驱动 AI 执行
+  - 撰写界面保留原有主发送手感，仅在右侧增加轻盈预设下拉，零学习成本
+  - 后台扫描器采用数据库行级 CAS 抢占，多实例并发部署也绝不重复发送同一条消息
+  - 在本页直接点选 3 项决策、可微调 SQL 字段并写批注，点底栏「回传给 AI」即刻进入开发
 :::
 
-:::plan id="scheduled_send_plan" title="定时发送实施方案树（Why › What › How › Where）" why="用户希望在深夜写完消息后，设定次日早上 9:00 自动发出，且发送前随时可以取消或改期。" files="+4 ~3"
+:::metrics
+- label: 新增 / 改动文件 | value: +4 / ~3 | note: 严格隔离在 scheduled 模块内 | tone: accent
+- label: 主链路回归风险 | value: 极低 | note: 零触碰即时发送与历史草稿表 | tone: ok
+- label: 定时投递精度 | value: ±15s | note: 扫描间隔 15 秒，支持按需调密 | tone: neutral
+- label: 待拍板决策 | value: 3 项 | note: 时区 / 重试策略 / 单用户配额 | tone: warn
+:::
+
+:::mockup id="composer_mock" device="desktop" title="交互界面预览：撰写区与待发队列（可直接点击切换状态）" windowTitle="PostBox · 消息撰写与定时排期" caption="点击右上角 3 个状态切换标签，提前验收真实界面流转，确认后再写一行代码"
+state: 撰写与设时
+headline: 新消息 · 项目季度复盘纪要
+body: 正文撰写完成后，点击右侧「定时 ▾」仅展示 3 个高频预设，保持 ≤3 步极简直觉。
+- label: 明天上午 09:00（本地时间） | value: 推荐预设 | tone: accent
+- label: 下周一上午 09:30 | value: 工作日开场 | tone: neutral
+- label: 自定义具体日期与时刻… | value: 精确到分钟 | tone: neutral
+actions: 设定明早 9:00 发送 | 立即发送 | 存为草稿
+
+state: 待发队列
+headline: 已排期 2 条消息（发出前随时可改期或撤回）
+body: 所有待发消息集中展示倒计时，用户无需翻找草稿箱。
+- label: 项目季度复盘纪要 · 明早 09:00 发出 | value: 11 小时后 | tone: ok
+- label: 客户续约提醒 · 周五 14:00 发出 | value: 3 天后 | tone: neutral
+actions: 提前立即发出 | 修改时间 | 撤回至草稿
+
+state: 失败兜底态
+headline: 1 条定时消息因网关超时未能发出
+body: 达到最大重试次数后绝不静默吞掉，自动以柔和琥珀色浮出并交还控制权。
+- label: 客户续约提醒 · 原因：上游邮件网关 504 超时 | value: 已重试 3 次 | tone: warn
+actions: 立即重试一次 | 转回草稿编辑
+:::
+
+:::plan id="scheduled_send_plan" title="实施方案树（Why › What › How › Where）" why="用户希望在深夜写完消息后，设定次日早上 9:00 自动发出，且发送前随时可以取消或改期。" files="+4 ~3"
 - [what] 撰写框底部新增「定时发送」下拉入口，不改变默认即时发送手感 | tag: 行为 1
   exhibit: mock | 撰写框右下角保留主按钮 [立即发送]，右侧紧邻极简下拉 [定时 ▾]：展开仅显示 3 个高频预设（明早 9:00 / 周一上午 / 自定义时间），符合 ≤3 步直觉。
   - [how] 点击「定时发送」只写入定时队列表，绝不调用实时投递通道 | ref: server/scheduled/routes.ts:18
@@ -34,4 +65,11 @@ takeaways:
   - [how] 写入前校验 pending 状态计数，超限时给出清晰引导而非模糊报错 | ref: server/scheduled/quota.ts:12
     ask: max_pending | 单用户同时最多允许排期多少条待发消息？ | options: 50 条（兼顾高频运营与队列健康，推荐） ; 20 条（极简克制） ; 200 条（重度自动化场景） | default: 0
 - [scope] 本次严格不改动：普通即时发送通道、历史草稿表结构、第三方邮件网关 SDK
+:::
+
+:::cases id="edge_cases" title="4 类必须兜住的真实脏场景边界" caption="上线前直接转成自动化属性测试，杜绝边缘事故"
+- title: 跨国飞行与夏令时跳变 | metric: UTC 锚定 | tone: ok | symptom: 设定后飞往另一时区或遭遇夏令时切换，容易误发早/晚 1 小时。 | action: 落库统一存绝对 UTC 时间戳，前端按当前时区清晰标注“当地时间”
+- title: 定时前 1 秒点击取消 | metric: CAS 原子互斥 | tone: accent | symptom: 用户点取消的同一毫秒，后台扫描器刚好捞到该任务。 | action: 取消接口执行 `WHERE status='pending'`，若已被抢占则诚实反馈“正在发出”
+- title: Worker 进程发出后崩溃 | metric: 幂等键保护 | tone: warn | symptom: 邮件已交给上游网关但进程还没来得及把状态改回 `sent` 就重启。 | action: 投递请求携带 `scheduled_messages.id` 作为网关幂等键，重启重跑不重发
+- title: 整点 09:00 万人并发洪峰 | metric: 分批令牌桶 | tone: neutral | symptom: 80% 用户都选“明早 9:00”，整点瞬间打爆邮件网关限流。 | action: 扫描器按每批 200 条平滑吐出，并做 0–8 秒均匀微抖动削峰
 :::

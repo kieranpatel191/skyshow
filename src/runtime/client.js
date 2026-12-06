@@ -1177,3 +1177,28 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
 document.querySelectorAll('[data-standalone-3d]').forEach((wrap) => {
   mount3DScene(wrap, () => ({ tone: 'ok', flowNorm: 0.55, heatNorm: 0.45 }));
 });
+
+/* --- 8. Interactive UI Mockup Prototype Switcher --- */
+document.querySelectorAll('[data-mock-seg]').forEach((seg) => {
+  const id = seg.dataset.mockSeg;
+  const root = document.querySelector(`[data-mockup-root="${id}"]`);
+  const panes = root ? [...root.querySelectorAll('[data-mock-pane]')] : [];
+  seg.querySelectorAll('[data-mock-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.mockTab);
+      seg.querySelectorAll('[data-mock-tab]').forEach((b) =>
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false')
+      );
+      syncSegmented(seg, true);
+      panes.forEach((p, i) => p.classList.toggle('is-active', i === idx));
+    });
+  });
+});
+document.querySelectorAll('[data-mockup-root]').forEach((root) => {
+  const fb = root.querySelector('[data-mock-feedback]');
+  root.querySelectorAll('[data-mock-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (fb) fb.textContent = `已触发：${btn.dataset.mockAction}`;
+    });
+  });
+});

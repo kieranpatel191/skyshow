@@ -115,26 +115,40 @@ async function main() {
       })()`);
       await screenshot(path.join(SHOTS_DIR, 'studio-settings.png'));
 
-      // Verify 3-direction structural tasting opens 3 scaled desktop live frames & capture screenshot!
+      // Verify 1:1 Live Direction Filmstrip (auto-shown for unlocked works, switches 1/2/3 live, opens 3-col side-by-side, and folds on Lock!)
       const tastingCheck = await evalJs(`(async () => {
         document.querySelector('[data-tab="works"]').click();
         await new Promise(r => setTimeout(r, 200));
-        // Pick 04-espresso-causal-lab or 02-payment-architecture to showcase real structural divergence
         const items = [...document.querySelectorAll('.work-item')];
         const target = items.find(el => el.textContent.includes('意式浓缩')) || items[0];
         target?.click();
-        await new Promise(r => setTimeout(r, 150));
-        const btn = document.getElementById('tastingBtn');
-        btn.click();
+        await new Promise(r => setTimeout(r, 250));
+        const stripAutoVisible = !document.getElementById('dirStripWrap').classList.contains('is-closed');
+        // Click direction 2 (broadsheet-swiss) in 1:1 live canvas
+        document.querySelector('[data-dir-pick="broadsheet-swiss"]').click();
+        await new Promise(r => setTimeout(r, 450));
+        const switchedSrc = document.getElementById('previewFrame')?.getAttribute('src') || '';
+        return { stripAutoVisible, switchedSrc };
+      })()`);
+      await screenshot(path.join(SHOTS_DIR, 'studio-filmstrip.png'));
+
+      const sideBySide = await evalJs(`(async () => {
+        document.getElementById('tastingBtn').click();
         await new Promise(r => setTimeout(r, 650));
         const cols = document.querySelectorAll('.tasting-col iframe').length;
         return { cols };
       })()`);
       await screenshot(path.join(SHOTS_DIR, 'studio-tasting-3dir.png'));
-      tastingCheck.afterClose = await evalJs(`(() => {
-        document.getElementById('tastingBtn').click();
-        return document.querySelectorAll('.tasting-col').length;
+
+      // Lock direction -> strip folds away cleanly
+      const lockCheck = await evalJs(`(async () => {
+        document.getElementById('lockDirBtn').click();
+        await new Promise(r => setTimeout(r, 350));
+        const foldedAfterLock = document.getElementById('dirStripWrap').classList.contains('is-closed');
+        return { foldedAfterLock };
       })()`);
+      tastingCheck.cols = sideBySide.cols;
+      tastingCheck.foldedAfterLock = lockCheck.foldedAfterLock;
 
       // Also verify all 3 structural tasting pages directly in real Chrome (Design Lint + 0px overflow)
       const dirReports = [];
@@ -146,12 +160,14 @@ async function main() {
           overflow: document.documentElement.scrollWidth - window.innerWidth,
           hasBroadsheet: Boolean(document.querySelector('.sky-broadsheet-grid')),
           hasCockpit: Boolean(document.querySelector('.sky-cockpit-wrap')),
+          hasCurveChart: Boolean(document.querySelector('.sky-chart-svg')),
+          casesCount: document.querySelectorAll('.sky-case').length,
         }))()`);
         dirReports.push({ dirId, ...info });
       }
       tastingCheck.dirReports = dirReports;
 
-      // Verify real native Chrome PDF vector export via /api/export
+      // Verify real native Chrome PDF + Zero-Dep Editable PPTX export via /api/export
       const pdfExport = await evalJs(`(async () => {
         const res = await fetch('/api/export', {
           method: 'POST',
@@ -161,10 +177,17 @@ async function main() {
         if (!res.ok) return { ok: false };
         const buf = await fetch(res.downloadUrl).then(r => r.arrayBuffer());
         const head = new TextDecoder().decode(new Uint8Array(buf.slice(0, 5)));
-        return { ok: true, head, bytes: buf.byteLength };
+        const pRes = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workId: '04-espresso-causal-lab', format: 'pptx' }),
+        }).then(r => r.json());
+        const pBuf = pRes.ok ? await fetch(pRes.downloadUrl).then(r => r.arrayBuffer()) : new ArrayBuffer(0);
+        const pBytes = new Uint8Array(pBuf);
+        return { ok: true, head, bytes: buf.byteLength, pptxOk: pRes.ok && pBytes[0] === 0x50 && pBytes[1] === 0x4b, pptxBytes: pBuf.byteLength };
       })()`);
 
-      // Verify 3-state Plan Tree depth pill (overview | standard | all)
+      // Verify 3-state Plan Tree depth pill (overview | standard | all) + interactive Mockup tab switch
       await navigate(`${studio.url}/works/03-feature-decision-plan.html`);
       const planPill = await evalJs(`(() => {
         const root = document.querySelector('[data-plan-root]');
@@ -172,7 +195,10 @@ async function main() {
         const ovCollapsed = root.querySelectorAll('.sky-claim[data-depth="1"].is-collapsed').length;
         document.querySelector('[data-plan-depth="all"]')?.click();
         const allCollapsed = root.querySelectorAll('.sky-claim.is-collapsed').length;
-        return { ovCollapsed, allCollapsed };
+        // Click 2nd mockup tab
+        document.querySelector('[data-mock-tab="1"]')?.click();
+        const mockPaneActive = document.querySelector('[data-mock-pane="1"]')?.classList.contains('is-active');
+        return { ovCollapsed, allCollapsed, mockPaneActive };
       })()`);
 
       // Emulate OS prefers-reduced-motion: reduce and verify CSS transition collapses cleanly
@@ -210,21 +236,25 @@ async function main() {
     assert.equal(studioCheck.savedPref.mode, 'plan', 'Studio instant auto-save failed');
     assert.equal(studioCheck.savedPref.hasSaveBtn, false, 'Studio must not require a manual Save button');
     assert.equal(studioCheck.savedPref.hasAutoLearn, true, 'Restored autoLearnPriority toggle must exist in More Details');
-    assert.equal(studioCheck.tastingCheck.cols, 3, '3-direction instant tasting must render 3 live frames');
-    assert.equal(studioCheck.tastingCheck.afterClose, 0, 'Tasting button second click must toggle cleanly off');
+    assert.equal(studioCheck.tastingCheck.stripAutoVisible, true, '1:1 direction filmstrip must open automatically for unlocked works');
+    assert.ok(studioCheck.tastingCheck.switchedSrc.includes('broadsheet-swiss'), 'Clicking direction 2 must switch 1:1 preview live');
+    assert.equal(studioCheck.tastingCheck.cols, 3, 'Side-by-side tasting must render 3 live frames');
+    assert.equal(studioCheck.tastingCheck.foldedAfterLock, true, 'Locking direction must cleanly fold away the filmstrip');
     assert.deepEqual(
-      studioCheck.tastingCheck.dirReports.map((d) => ({ layout: d.layout, overflow: d.overflow })),
+      studioCheck.tastingCheck.dirReports.map((d) => ({ layout: d.layout, overflow: d.overflow, curve: d.hasCurveChart, cases: d.casesCount })),
       [
-        { layout: 'monograph', overflow: 0 },
-        { layout: 'broadsheet', overflow: 0 },
-        { layout: 'cockpit', overflow: 0 },
+        { layout: 'monograph', overflow: 0, curve: true, cases: 4 },
+        { layout: 'broadsheet', overflow: 0, curve: true, cases: 4 },
+        { layout: 'cockpit', overflow: 0, curve: true, cases: 4 },
       ],
-      'All 3 structural layouts must render cleanly with 0px overflow'
+      'All 3 structural layouts must render rich curves + 4 cases cleanly with 0px overflow'
     );
     assert.equal(studioCheck.tastingCheck.dirReports[1].hasBroadsheet, true, 'Broadsheet must render real 2-col grid');
     assert.equal(studioCheck.tastingCheck.dirReports[2].hasCockpit, true, 'Cockpit must render real hero-first cockpit');
     assert.equal(studioCheck.pdfExport.ok, true, 'Native Chrome PDF export must succeed');
     assert.equal(studioCheck.pdfExport.head, '%PDF-', 'Exported PDF must have valid %PDF- binary header');
+    assert.equal(studioCheck.pdfExport.pptxOk, true, 'Native zero-dep editable PPTX export must produce valid PK ZIP OOXML');
+    assert.equal(studioCheck.planPill.mockPaneActive, true, 'Interactive UI mockup tabs must switch cleanly');
     assert.ok(studioCheck.planPill.ovCollapsed >= 1 && studioCheck.planPill.allCollapsed === 0, '3-state plan pill must control overview/all cleanly');
     assert.equal(studioCheck.reducedMotionOk, true, 'prefers-reduced-motion: reduce must collapse transitions');
     assert.equal(studioCheck.sentStats.added, 1);
