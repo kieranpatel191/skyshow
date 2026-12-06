@@ -70,7 +70,7 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-function findWorkFiles(safeId, extraStaticDirs) {
+function findWorkFiles(safeId, extraStaticDirs, extraSourceDirs = []) {
   const work = listWorks().find((w) => w.id === safeId);
   const homeWorks = path.join(ensureHomeDir(), 'works');
   const htmlCandidates = [
@@ -82,6 +82,7 @@ function findWorkFiles(safeId, extraStaticDirs) {
   const srcCandidates = [
     work?.srcPath,
     path.join(homeWorks, `${safeId}.skyshow.md`),
+    ...extraSourceDirs.map((d) => path.join(d, `${safeId}.skyshow.md`)),
   ].filter(Boolean);
   const srcPath = srcCandidates.find((p) => fs.existsSync(p)) || null;
   return { work, htmlPath, srcPath };
@@ -166,11 +167,15 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 .pop-item:hover { background: var(--surface); color: var(--ink); }
 .pop-sep { height: 1px; background: var(--line); margin: 5px 4px; }
 
-/* 3-Direction Instant Tasting Grid */
-.tasting-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 14px; height: 100%; min-height: 520px; background: var(--bg); animation: studioEnter var(--dur-base) var(--ease-spring); }
-.tasting-col { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas); }
-.tasting-head { padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; }
-.tasting-frame { flex: 1; width: 100%; border: 0; }
+/* 3-Direction Structural Tasting Grid (1240px Desktop Viewport Scaled Cleanly!) */
+.tasting-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 14px; height: 100%; min-height: 560px; background: var(--bg); animation: studioEnter var(--dur-base) var(--ease-spring); }
+.tasting-col { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas); min-width: 0; }
+.tasting-head { padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.tasting-head-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tasting-head-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.tasting-head-sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.tasting-viewport { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
+.tasting-frame { position: absolute; top: 0; left: 0; width: 1240px; height: 2200px; border: 0; transform-origin: top left; }
 
 .panel { max-width: 820px; margin: 0 auto; padding: 30px 28px 80px; animation: studioEnter var(--dur-base) var(--ease-spring); }
 @keyframes studioEnter { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
@@ -394,30 +399,55 @@ function renderStage() {
     const url = '/works/' + encodeURIComponent(w.id) + '.html?v=' + Date.now();
     openBtn.href = url;
     openBtn.style.display = exportBtn.style.display = 'inline-flex';
-    tastingBtn.style.display = w.srcPath ? 'inline-flex' : 'none';
+    tastingBtn.style.display = (w.hasSource || w.srcPath) ? 'inline-flex' : 'none';
     tastingBtn.setAttribute('aria-pressed', state.tasting ? 'true' : 'false');
 
     if (state.tasting) {
       const dirs = [
-        { id: 'editorial-light', label: '东方静奢 · 宣纸浅色', reg: 'editorial', theme: 'light' },
-        { id: 'swiss-light', label: '瑞士网格 · 建筑白纸', reg: 'swiss', theme: 'light' },
-        { id: 'rams-dark', label: '精密仪器 · 哑光深色', reg: 'rams', theme: 'dark' },
+        { id: 'monograph-editorial', title: '方向 A · 博物社论', sub: '单栏纵深叙事：先给判断，再逐屏展开 · 东方静奢', layout: 'monograph', reg: 'editorial', theme: 'light' },
+        { id: 'broadsheet-swiss', title: '方向 B · 瑞士双栏', sub: '左栏粘性锁结论与目录 × 右屏直出主图 · 瑞士网格', layout: 'broadsheet', reg: 'swiss', theme: 'light' },
+        { id: 'cockpit-rams', title: '方向 C · 仪表展台', sub: '翻转阅读动线：互动主角顶置首屏 C 位 · 精密仪器', layout: 'cockpit', reg: 'rams', theme: 'dark' },
       ];
-      body.innerHTML = '<div class="tasting-grid">' + dirs.map(d =>
-        '<div class="tasting-col"><div class="tasting-head"><span>' + d.label + '</span>' +
-        '<button type="button" class="btn btn-primary" data-adopt-reg="' + d.reg + '" data-adopt-theme="' + d.theme + '" style="padding:3px 9px;font-size:11.5px;">采用此气质</button></div>' +
-        '<iframe class="tasting-frame" src="/works/' + encodeURIComponent(w.id) + '.tasting/' + d.id + '.html?v=' + Date.now() + '"></iframe></div>'
-      ).join('') + '</div>';
+      body.innerHTML = '<div class="tasting-grid">' + dirs.map(d => {
+        const srcUrl = '/works/' + encodeURIComponent(w.id) + '.tasting/' + d.id + '.html?v=' + Date.now();
+        return '<div class="tasting-col">' +
+          '<div class="tasting-head">' +
+            '<div class="tasting-head-top"><span class="tasting-head-title">' + d.title + '</span>' +
+              '<div style="display:flex;gap:5px;">' +
+                '<a class="btn btn-ghost" href="' + srcUrl + '" target="_blank" style="padding:2px 7px;font-size:11.5px;text-decoration:none;">看大图</a>' +
+                '<button type="button" class="btn btn-primary" data-adopt-layout="' + d.layout + '" data-adopt-reg="' + d.reg + '" data-adopt-theme="' + d.theme + '" style="padding:3px 9px;font-size:11.5px;">采用此方案</button>' +
+              '</div></div>' +
+            '<div class="tasting-head-sub">' + d.sub + '</div></div>' +
+          '<div class="tasting-viewport" data-tasting-vp><iframe class="tasting-frame" src="' + srcUrl + '" title="' + d.title + '"></iframe></div></div>';
+      }).join('') + '</div>';
+
+      const fitTasting = () => {
+        body.querySelectorAll('[data-tasting-vp]').forEach(vp => {
+          const fr = vp.querySelector('iframe');
+          if (!fr) return;
+          const scale = Math.max(0.24, vp.clientWidth / 1240);
+          fr.style.transform = 'scale(' + scale.toFixed(4) + ')';
+          fr.style.height = Math.ceil(vp.clientHeight / scale) + 'px';
+        });
+      };
+      requestAnimationFrame(fitTasting);
+      window.addEventListener('resize', fitTasting, { passive: true });
+
       body.querySelectorAll('[data-adopt-reg]').forEach(btn => {
         btn.onclick = async () => {
           const res = await fetch('/api/apply-style', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workId: w.id, register: btn.dataset.adoptReg, theme: btn.dataset.adoptTheme }),
+            body: JSON.stringify({
+              workId: w.id,
+              layout: btn.dataset.adoptLayout,
+              register: btn.dataset.adoptReg,
+              theme: btn.dataset.adoptTheme,
+            }),
           }).then(r => r.json());
           if (res.ok) {
             state.tasting = false;
-            toast('已切换并保存该气质');
+            toast('已切换并保存该结构与视觉方案');
             await fetchAll();
           }
         };
@@ -741,6 +771,7 @@ export function startStudioServer(options = {}) {
   const port = options.port ?? 4173;
   const host = options.host || '127.0.0.1';
   const extraStaticDirs = options.staticDirs || [];
+  const extraSourceDirs = options.sourceDirs || [];
 
   const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
@@ -790,7 +821,11 @@ export function startStudioServer(options = {}) {
       }
 
       if (pathname === '/api/works' && req.method === 'GET') {
-        sendJson(res, 200, { ok: true, works: listWorks() });
+        const works = listWorks().map((w) => {
+          const { srcPath } = findWorkFiles(w.id, extraStaticDirs, extraSourceDirs);
+          return { ...w, hasSource: Boolean(srcPath) };
+        });
+        sendJson(res, 200, { ok: true, works });
         return;
       }
 
@@ -901,7 +936,7 @@ export function startStudioServer(options = {}) {
       if (pathname === '/api/apply-style' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const safeId = String(body.workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-        const { work, htmlPath, srcPath } = findWorkFiles(safeId, extraStaticDirs);
+        const { work, htmlPath, srcPath } = findWorkFiles(safeId, extraStaticDirs, extraSourceDirs);
         if (!srcPath) {
           sendJson(res, 404, { ok: false, error: '未找到该作品源稿' });
           return;
@@ -909,7 +944,12 @@ export function startStudioServer(options = {}) {
         const src = fs.readFileSync(srcPath, 'utf8');
         const parsed = parseManuscript(src);
         const patched = {
-          frontmatter: { ...(parsed.frontmatter || {}), register: body.register, theme: body.theme },
+          frontmatter: {
+            ...(parsed.frontmatter || {}),
+            ...(body.layout ? { layout: body.layout } : {}),
+            register: body.register,
+            theme: body.theme,
+          },
           blocks: parsed.blocks,
         };
         const actualPort = server.address()?.port || port;
@@ -925,6 +965,7 @@ export function startStudioServer(options = {}) {
           id: safeId,
           title: resComp.ir.meta.title,
           mode: resComp.ir.style.mode,
+          layout: resComp.ir.style.layout,
           register: body.register,
           theme: body.theme,
         });
@@ -933,6 +974,7 @@ export function startStudioServer(options = {}) {
           id: safeId,
           title: resComp.ir.meta.title,
           mode: resComp.ir.style.mode,
+          layout: resComp.ir.style.layout,
           register: body.register,
           theme: body.theme,
           htmlPath: targetHtml,
@@ -946,7 +988,7 @@ export function startStudioServer(options = {}) {
         const body = await readJsonBody(req);
         const safeId = String(body.workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
         const fmt = body.format || 'pdf';
-        const { htmlPath, srcPath } = findWorkFiles(safeId, extraStaticDirs);
+        const { htmlPath, srcPath } = findWorkFiles(safeId, extraStaticDirs, extraSourceDirs);
         if (!htmlPath) {
           sendJson(res, 404, { ok: false, error: '未找到作品文件' });
           return;
@@ -1006,7 +1048,7 @@ export function startStudioServer(options = {}) {
       const tastingMatch = pathname.match(/^\/works\/([a-zA-Z0-9_-]+)\.tasting\/([a-z0-9-]+)\.html$/);
       if (tastingMatch && req.method === 'GET') {
         const [, safeId, dirId] = tastingMatch;
-        const { srcPath } = findWorkFiles(safeId, extraStaticDirs);
+        const { srcPath } = findWorkFiles(safeId, extraStaticDirs, extraSourceDirs);
         if (!srcPath) { sendJson(res, 404, { ok: false, error: 'Source not found' }); return; }
         const set = compileTastingSet(fs.readFileSync(srcPath, 'utf8'), { workId: `${safeId}_${dirId}`, baseDir: path.dirname(srcPath) });
         const picked = set.find((x) => x.id === dirId) || set[0];
@@ -1034,7 +1076,7 @@ export function startStudioServer(options = {}) {
       if (pathname.startsWith('/works/') && pathname.endsWith('.html')) {
         const id = path.basename(pathname, '.html');
         const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '');
-        const { htmlPath } = findWorkFiles(safeId, extraStaticDirs);
+        const { htmlPath } = findWorkFiles(safeId, extraStaticDirs, extraSourceDirs);
         if (htmlPath) {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(fs.readFileSync(htmlPath, 'utf8'));

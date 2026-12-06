@@ -305,7 +305,8 @@ async function main() {
   if (cmd === 'studio') {
     const port = Number(flags.port || 4173);
     const extraDirs = [path.join(ROOT_DIR, 'dist', 'examples')];
-    const info = await startStudioServer({ port, staticDirs: extraDirs });
+    const sourceDirs = [path.join(ROOT_DIR, 'examples')];
+    const info = await startStudioServer({ port, staticDirs: extraDirs, sourceDirs });
     console.log(`SkyShow Studio 运行中: ${info.url}`);
     if (!flags['no-open']) openUrl(info.url);
     return;

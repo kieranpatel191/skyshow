@@ -50,6 +50,7 @@ export function recordLedgerEntry(entry) {
     title: entry.title || '',
     mode: entry.mode || 'explainer',
     register: entry.register || 'editorial',
+    layout: entry.layout || 'monograph',
     theme: entry.theme || 'light',
     blockTypes: Array.isArray(entry.blockTypes) ? entry.blockTypes : [],
     recordedAt: new Date().toISOString(),

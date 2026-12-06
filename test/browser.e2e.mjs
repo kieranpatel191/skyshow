@@ -26,7 +26,11 @@ async function main() {
   const distDir = path.join(ROOT, 'dist', 'examples');
   fs.mkdirSync(distDir, { recursive: true });
 
-  const studio = await startStudioServer({ port: 0, staticDirs: [distDir] });
+  const studio = await startStudioServer({
+    port: 0,
+    staticDirs: [distDir],
+    sourceDirs: [path.join(ROOT, 'examples')],
+  });
   const results = [];
 
   try {
@@ -46,6 +50,7 @@ async function main() {
         register: compiled.ir.style.register,
         theme: compiled.ir.style.theme,
         htmlPath: outPath,
+        srcPath: path.join(ROOT, 'examples', f),
       });
 
       const audit = await auditHtmlPage(`${studio.url}/works/${id}.html`, {
@@ -110,18 +115,41 @@ async function main() {
       })()`);
       await screenshot(path.join(SHOTS_DIR, 'studio-settings.png'));
 
-      // Verify 3-direction instant tasting opens 3 live frames and toggles cleanly off
+      // Verify 3-direction structural tasting opens 3 scaled desktop live frames & capture screenshot!
       const tastingCheck = await evalJs(`(async () => {
         document.querySelector('[data-tab="works"]').click();
+        await new Promise(r => setTimeout(r, 200));
+        // Pick 04-espresso-causal-lab or 02-payment-architecture to showcase real structural divergence
+        const items = [...document.querySelectorAll('.work-item')];
+        const target = items.find(el => el.textContent.includes('意式浓缩')) || items[0];
+        target?.click();
         await new Promise(r => setTimeout(r, 150));
         const btn = document.getElementById('tastingBtn');
         btn.click();
-        await new Promise(r => setTimeout(r, 250));
+        await new Promise(r => setTimeout(r, 650));
         const cols = document.querySelectorAll('.tasting-col iframe').length;
-        btn.click(); // toggle off
-        const afterClose = document.querySelectorAll('.tasting-col').length;
-        return { cols, afterClose };
+        return { cols };
       })()`);
+      await screenshot(path.join(SHOTS_DIR, 'studio-tasting-3dir.png'));
+      tastingCheck.afterClose = await evalJs(`(() => {
+        document.getElementById('tastingBtn').click();
+        return document.querySelectorAll('.tasting-col').length;
+      })()`);
+
+      // Also verify all 3 structural tasting pages directly in real Chrome (Design Lint + 0px overflow)
+      const dirReports = [];
+      for (const dirId of ['monograph-editorial', 'broadsheet-swiss', 'cockpit-rams']) {
+        await setViewport(1440, 900, 2);
+        await navigate(`${studio.url}/works/04-espresso-causal-lab.tasting/${dirId}.html`);
+        const info = await evalJs(`(() => ({
+          layout: document.documentElement.dataset.layout,
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          hasBroadsheet: Boolean(document.querySelector('.sky-broadsheet-grid')),
+          hasCockpit: Boolean(document.querySelector('.sky-cockpit-wrap')),
+        }))()`);
+        dirReports.push({ dirId, ...info });
+      }
+      tastingCheck.dirReports = dirReports;
 
       // Verify real native Chrome PDF vector export via /api/export
       const pdfExport = await evalJs(`(async () => {
@@ -184,6 +212,17 @@ async function main() {
     assert.equal(studioCheck.savedPref.hasAutoLearn, true, 'Restored autoLearnPriority toggle must exist in More Details');
     assert.equal(studioCheck.tastingCheck.cols, 3, '3-direction instant tasting must render 3 live frames');
     assert.equal(studioCheck.tastingCheck.afterClose, 0, 'Tasting button second click must toggle cleanly off');
+    assert.deepEqual(
+      studioCheck.tastingCheck.dirReports.map((d) => ({ layout: d.layout, overflow: d.overflow })),
+      [
+        { layout: 'monograph', overflow: 0 },
+        { layout: 'broadsheet', overflow: 0 },
+        { layout: 'cockpit', overflow: 0 },
+      ],
+      'All 3 structural layouts must render cleanly with 0px overflow'
+    );
+    assert.equal(studioCheck.tastingCheck.dirReports[1].hasBroadsheet, true, 'Broadsheet must render real 2-col grid');
+    assert.equal(studioCheck.tastingCheck.dirReports[2].hasCockpit, true, 'Cockpit must render real hero-first cockpit');
     assert.equal(studioCheck.pdfExport.ok, true, 'Native Chrome PDF export must succeed');
     assert.equal(studioCheck.pdfExport.head, '%PDF-', 'Exported PDF must have valid %PDF- binary header');
     assert.ok(studioCheck.planPill.ovCollapsed >= 1 && studioCheck.planPill.allCollapsed === 0, '3-state plan pill must control overview/all cleanly');

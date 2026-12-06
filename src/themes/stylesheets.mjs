@@ -1138,7 +1138,156 @@ body[data-view="deck"] .sky-float-bar { display: none; }
 }
 body[data-view="deck"] .sky-deck-progress { display: block; }
 
+/* --- Structural Layout B: Swiss Broadsheet (Left Sticky Thesis + Right Wide Stage) --- */
+:root[data-layout="broadsheet"] .sky-main {
+  max-width: 1360px;
+}
+.sky-broadsheet-grid {
+  display: grid;
+  grid-template-columns: 328px minmax(0, 1fr);
+  gap: clamp(24px, 3vw, 44px);
+  align-items: start;
+}
+.sky-broadsheet-rail {
+  position: sticky;
+  top: 66px;
+  padding-right: clamp(18px, 2vw, 28px);
+  border-right: 1px solid var(--line);
+}
+.sky-broadsheet-rail .sky-masthead {
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+}
+.sky-broadsheet-rail .sky-title {
+  font-size: clamp(22px, 2.2vw, 28px);
+  line-height: 1.24;
+}
+.sky-broadsheet-rail .sky-subtitle {
+  font-size: 13.5px;
+  line-height: 1.58;
+}
+.sky-broadsheet-rail .sky-section {
+  margin-bottom: 16px;
+}
+.sky-broadsheet-rail .sky-verdict {
+  padding: 13px 14px;
+}
+.sky-broadsheet-rail .sky-verdict-lead {
+  font-size: 15px;
+  line-height: 1.52;
+}
+.sky-broadsheet-rail .sky-takeaways {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.sky-broadsheet-rail .sky-metrics {
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.sky-broadsheet-rail .sky-metric {
+  padding: 10px 8px 10px 0 !important;
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+}
+.sky-broadsheet-rail .sky-metric:nth-last-child(-n+2) { border-bottom: 0; }
+.sky-broadsheet-rail .sky-metric-val { font-size: 20px; }
+.sky-broadsheet-toc {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 4px;
+}
+.sky-broadsheet-toc a {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+.sky-broadsheet-toc a:hover { background: var(--surface); color: var(--ink); }
+.sky-toc-num { font-family: var(--font-mono); font-size: 11px; color: var(--accent); font-weight: 600; }
+.sky-broadsheet-stage { min-width: 0; }
+.sky-broadsheet-stage > .sky-section:first-child { padding-top: 2px; }
+
+/* --- Structural Layout C: Precision Cockpit (Compact Header+KPI Strip -> Hero Interactive Stage First) --- */
+:root[data-layout="cockpit"] .sky-main {
+  max-width: 1240px;
+  padding-top: 18px;
+}
+.sky-cockpit-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.sky-cockpit-title-col { min-width: 260px; flex: 1; }
+.sky-cockpit-title-col .sky-title { font-size: clamp(22px, 2.5vw, 30px); }
+.sky-cockpit-title-col .sky-subtitle { margin-top: 5px; font-size: 13.5px; }
+.sky-cockpit-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.sky-ck-kpi {
+  padding: 8px 14px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-width: 96px;
+}
+.sky-ck-kpi:last-child { border-right: 0; }
+.sky-ck-val { font-family: var(--font-mono); font-size: 17px; font-weight: 600; line-height: 1.2; color: var(--ink); }
+.sky-ck-kpi[data-tone="accent"] .sky-ck-val { color: var(--accent); }
+.sky-ck-kpi[data-tone="ok"] .sky-ck-val { color: var(--ok); }
+.sky-ck-kpi[data-tone="warn"] .sky-ck-val { color: var(--warn); }
+.sky-ck-kpi[data-tone="danger"] .sky-ck-val { color: var(--danger); }
+.sky-ck-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.sky-cockpit-hero {
+  margin-bottom: 28px;
+}
+.sky-cockpit-hero .sky-section { margin-bottom: 0; }
+.sky-cockpit-lower {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 24px 32px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+.sky-cockpit-lower .sky-section { margin-bottom: 0; }
+
+/* Deck mode cleanly flattens structural wrappers into 16:9 single slides */
+body[data-view="deck"] .sky-broadsheet-grid,
+body[data-view="deck"] .sky-broadsheet-rail,
+body[data-view="deck"] .sky-broadsheet-stage,
+body[data-view="deck"] .sky-cockpit-wrap,
+body[data-view="deck"] .sky-cockpit-hero,
+body[data-view="deck"] .sky-cockpit-lower {
+  display: contents;
+}
+body[data-view="deck"] .sky-broadsheet-toc { display: none; }
+
 /* --- Responsive Mobile (390px verified) --- */
+@media (max-width: 960px) {
+  .sky-broadsheet-grid { grid-template-columns: 1fr; gap: 22px; }
+  .sky-broadsheet-rail { position: static; padding-right: 0; border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+  .sky-broadsheet-toc { display: none; }
+  .sky-cockpit-lower { grid-template-columns: 1fr; }
+}
 @media (max-width: 760px) {
   .sky-bar { height: auto; padding: 8px 12px; flex-wrap: wrap; }
   .sky-mode-hint { display: none; }

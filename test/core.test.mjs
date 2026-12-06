@@ -156,11 +156,14 @@ test('Visual Ledger rotates auto register to prevent repetition, scoped taste & 
     assert.equal(compiled.ok, true);
     assert.ok(compiled.html.includes('data:image/svg+xml;base64,'));
 
-    // 5. 6ms 3-direction tasting set compiles 3 contrasting themes cleanly
-    const tasting = compileTastingSet(`---\ntitle: 三方向测试\n---\n:::verdict\nlead: 一稿三味\n:::`);
+    // 5. 6ms 3-direction tasting set compiles 3 GENUINELY DIFFERENT structural layouts + registers
+    const tasting = compileTastingSet(`---\ntitle: 三方向测试\n---\n:::verdict\nlead: 一稿三构\n:::\n:::steps title="流程"\n1. 第一步 | 说明\n:::`);
     assert.equal(tasting.length, 3);
+    assert.deepEqual(tasting.map((t) => t.layout), ['monograph', 'broadsheet', 'cockpit']);
     assert.deepEqual(tasting.map((t) => t.register), ['editorial', 'swiss', 'rams']);
-    assert.ok(tasting.every((t) => t.ok && t.html.includes('<!doctype html>')));
+    assert.ok(tasting[0].html.includes('data-layout="monograph"'));
+    assert.ok(tasting[1].html.includes('sky-broadsheet-grid'));
+    assert.ok(tasting[2].html.includes('sky-cockpit-wrap'));
   });
 });
 

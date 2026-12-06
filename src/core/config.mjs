@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 export const MODES = ['smart', 'explainer', 'topology', 'plan', 'sandbox', 'deck'];
 export const CONCRETE_MODES = ['explainer', 'topology', 'plan', 'sandbox', 'deck'];
 export const REGISTERS = ['auto', 'editorial', 'swiss', 'rams', 'daylight'];
+export const LAYOUTS = ['auto', 'monograph', 'broadsheet', 'cockpit'];
 export const THEMES = ['light', 'dark', 'system'];
 export const RESPOND_MODES = ['bridge_first', 'copy_only'];
 
@@ -60,6 +61,13 @@ export const REGISTER_META = {
   daylight: { id: 'daylight', name: 'Apple 纯净原生', short: '纯净原生', desc: '极净浅灰白面 + 0.5px 光学细线 + 克制现代排印，适合日常轻快工具。' },
 };
 
+export const LAYOUT_META = {
+  auto: { id: 'auto', name: '自动按内容择优', short: '自动骨架', desc: '讲解与方案用社论长卷，复杂架构用瑞士双栏，实验与演示用仪表展台。' },
+  monograph: { id: 'monograph', name: '博物社论 · 单栏长卷', short: '社论长卷', desc: '单栏留白纵深叙事：先给核心判断，再逐屏娓娓展开。' },
+  broadsheet: { id: 'broadsheet', name: '瑞士双栏 · 左锚右图', short: '瑞士双栏', desc: '左栏粘性锁定结论、指标与目录，右侧首屏直接呈现主交互图。' },
+  cockpit: { id: 'cockpit', name: '仪表展台 · 主角前置', short: '仪表展台', desc: '最核心的互动舞台直顶首屏 C 位，顶行紧凑标题与 KPI 仪表单行并列。' },
+};
+
 export const DEFAULT_CONFIG = {
   schemaVersion: 1,
   preferredMode: 'smart',
@@ -75,6 +83,7 @@ export const DEFAULT_CONFIG = {
     respond: true,
   },
   defaultRegister: 'auto',
+  defaultLayout: 'auto',
   modeRegisters: {
     explainer: 'auto',
     topology: 'auto',
@@ -146,6 +155,7 @@ export function migrateConfig(raw) {
   if (!MODES.includes(merged.preferredMode)) merged.preferredMode = 'smart';
   if (!CONCRETE_MODES.includes(merged.favoriteMode)) merged.favoriteMode = 'explainer';
   if (!REGISTERS.includes(merged.defaultRegister)) merged.defaultRegister = 'auto';
+  if (!LAYOUTS.includes(merged.defaultLayout)) merged.defaultLayout = 'auto';
   if (!THEMES.includes(merged.defaultTheme)) merged.defaultTheme = 'light';
   if (!RESPOND_MODES.includes(merged.respondMode)) merged.respondMode = 'bridge_first';
 
@@ -331,10 +341,26 @@ export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = nu
   }
   if (!['light', 'dark'].includes(theme)) theme = 'light';
 
+  // Layout skeleton resolution: frontmatter -> global defaultLayout -> topic-coupled default
+  let layout = frontmatter.layout && frontmatter.layout !== 'auto' ? frontmatter.layout : null;
+  if (!layout) {
+    if (cfg.defaultLayout && cfg.defaultLayout !== 'auto') {
+      layout = cfg.defaultLayout;
+    } else if (mode === 'topology') {
+      layout = 'broadsheet';
+    } else if (mode === 'sandbox') {
+      layout = 'monograph';
+    } else {
+      layout = 'monograph';
+    }
+  }
+  if (!['monograph', 'broadsheet', 'cockpit'].includes(layout)) layout = 'monograph';
+
   return {
     mode,
     modeReason,
     register,
+    layout,
     ledgerRotated,
     theme,
     initialView: mode === 'deck' ? 'deck' : 'read',

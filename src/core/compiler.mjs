@@ -10,7 +10,7 @@ import { normalizeIR } from './ir.mjs';
 import { validateIR } from './validator.mjs';
 import { getClientExprSnippet } from './expr.mjs';
 import { buildStylesheet } from '../themes/stylesheets.mjs';
-import { MODE_META, REGISTER_META } from './config.mjs';
+import { MODE_META, REGISTER_META, LAYOUT_META } from './config.mjs';
 import {
   escHtml,
   renderMarkdownProse,
@@ -63,6 +63,131 @@ function renderBlockHtml(block, baseDir = '') {
   }
 }
 
+function pickHeroBlockIndex(blocks) {
+  const priority = ['sandbox', 'scene3d', 'topology', 'plan', 'compare', 'steps'];
+  for (const kind of priority) {
+    const idx = blocks.findIndex((b) => b.type === kind);
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+function getBlockAnchorTitle(b, idx) {
+  if (b.title) return b.title;
+  const fallbacks = {
+    verdict: '核心结论',
+    metrics: '关键指标',
+    topology: '结构拓扑',
+    plan: '实施方案',
+    sandbox: '互动实验',
+    scene3d: '3D 剖面',
+    compare: '核心对比',
+    steps: '演进路径',
+    ask: '待拍板决策',
+    code: '代码片段',
+    prose: `章节 ${idx + 1}`,
+  };
+  return fallbacks[b.type] || `区块 ${idx + 1}`;
+}
+
+function buildMainContentHtml(ir, baseDir) {
+  const layout = ir.style.layout || 'monograph';
+  const blocks = ir.blocks || [];
+  const metaBits = [];
+  if (ir.meta.author) metaBits.push(escHtml(ir.meta.author));
+  if (ir.meta.createdAt) metaBits.push(escHtml(ir.meta.createdAt));
+  if (MODE_META[ir.style.mode]) metaBits.push(escHtml(MODE_META[ir.style.mode].short));
+  if (ir.meta.tags?.length) metaBits.push(ir.meta.tags.map(escHtml).join(' · '));
+
+  const renderSec = (b, idx, extraClass = '') => {
+    const anchorId = `sec_${escHtml(b.id || idx + 1)}`;
+    return `<section id="${anchorId}" class="sky-section sky-slide${extraClass ? ' ' + extraClass : ''}" data-block-type="${escHtml(b.type)}" data-slide-idx="${idx + 1}">\n${renderBlockHtml(b, baseDir)}\n</section>`;
+  };
+
+  // --- LAYOUT B: SWISS BROADSHEET (Left Sticky Thesis + Metrics + TOC | Right Wide Visual Stage) ---
+  if (layout === 'broadsheet') {
+    const verdictIdx = blocks.findIndex((b) => b.type === 'verdict');
+    const metricsIdx = blocks.findIndex((b) => b.type === 'metrics');
+    const railSet = new Set([verdictIdx, metricsIdx].filter((i) => i !== -1));
+    const stageEntries = blocks.map((b, i) => ({ b, i })).filter(({ i }) => !railSet.has(i));
+    const tocHtml = stageEntries.length >= 2
+      ? `<nav class="sky-broadsheet-toc" aria-label="章节导航">${stageEntries
+          .map(
+            ({ b, i }, n) =>
+              `<a href="#sec_${escHtml(b.id || i + 1)}"><span class="sky-toc-num">${String(n + 1).padStart(2, '0')}</span><span>${escHtml(getBlockAnchorTitle(b, i))}</span></a>`
+          )
+          .join('')}</nav>`
+      : '';
+
+    const railVerdict = verdictIdx !== -1 ? renderSec(blocks[verdictIdx], verdictIdx, 'sky-rail-sec') : '';
+    const railMetrics = metricsIdx !== -1 ? renderSec(blocks[metricsIdx], metricsIdx, 'sky-rail-sec') : '';
+    const stageHtml = stageEntries.map(({ b, i }) => renderSec(b, i)).join('\n\n');
+
+    return `<div class="sky-broadsheet-grid">
+      <aside class="sky-broadsheet-rail">
+        <div class="sky-masthead sky-slide is-current-slide" data-slide-idx="0">
+          <h1 class="sky-title">${escHtml(ir.meta.title)}</h1>
+          ${ir.meta.subtitle ? `<p class="sky-subtitle">${escHtml(ir.meta.subtitle)}</p>` : ''}
+          ${metaBits.length ? `<div class="sky-meta-row">${metaBits.join('<span class="sky-meta-sep">·</span>')}</div>` : ''}
+        </div>
+        ${railVerdict}
+        ${railMetrics}
+        ${tocHtml}
+      </aside>
+      <div class="sky-broadsheet-stage">
+        ${stageHtml}
+      </div>
+    </div>`;
+  }
+
+  // --- LAYOUT C: PRECISION COCKPIT (Compact Title+KPI Strip -> Hero Interactive Stage First -> Lower Bento) ---
+  if (layout === 'cockpit') {
+    const metricsIdx = blocks.findIndex((b) => b.type === 'metrics');
+    const heroIdx = pickHeroBlockIndex(blocks);
+    const used = new Set([metricsIdx, heroIdx].filter((i) => i !== -1));
+    const lowerEntries = blocks.map((b, i) => ({ b, i })).filter(({ i }) => !used.has(i));
+
+    const compactMetricsHtml =
+      metricsIdx !== -1
+        ? `<div class="sky-cockpit-kpis">${(blocks[metricsIdx].items || [])
+            .map(
+              (m) => `<div class="sky-ck-kpi" data-tone="${escHtml(m.tone || 'neutral')}">
+              <span class="sky-ck-val">${escHtml(m.value)}</span>
+              <span class="sky-ck-lbl">${escHtml(m.label)}</span>
+            </div>`
+            )
+            .join('')}</div>`
+        : '';
+
+    const heroHtml = heroIdx !== -1 ? `<div class="sky-cockpit-hero">${renderSec(blocks[heroIdx], heroIdx, 'sky-hero-sec')}</div>` : '';
+    const lowerHtml = lowerEntries.length
+      ? `<div class="sky-cockpit-lower">${lowerEntries.map(({ b, i }) => renderSec(b, i, 'sky-lower-sec')).join('\n\n')}</div>`
+      : '';
+
+    return `<div class="sky-cockpit-wrap">
+      <div class="sky-cockpit-header sky-slide is-current-slide" data-slide-idx="0">
+        <div class="sky-cockpit-title-col">
+          <h1 class="sky-title">${escHtml(ir.meta.title)}</h1>
+          ${ir.meta.subtitle ? `<p class="sky-subtitle">${escHtml(ir.meta.subtitle)}</p>` : ''}
+        </div>
+        ${compactMetricsHtml}
+      </div>
+      ${heroHtml}
+      ${lowerHtml}
+    </div>`;
+  }
+
+  // --- LAYOUT A: MONOGRAPH (Classic Single-Column Editorial Narrative) ---
+  const sectionsHtml = blocks.map((b, idx) => renderSec(b, idx)).join('\n\n');
+  return `<div class="sky-masthead sky-slide is-current-slide" data-slide-idx="0">
+      <h1 class="sky-title">${escHtml(ir.meta.title)}</h1>
+      ${ir.meta.subtitle ? `<p class="sky-subtitle">${escHtml(ir.meta.subtitle)}</p>` : ''}
+      ${metaBits.length ? `<div class="sky-meta-row">${metaBits.join('<span class="sky-meta-sep">·</span>')}</div>` : ''}
+    </div>
+
+    ${sectionsHtml}`;
+}
+
 export function compileManuscript(source, options = {}) {
   const t0 = performance.now();
   const parsed = parseManuscript(source);
@@ -80,24 +205,14 @@ export function compileManuscript(source, options = {}) {
   }
 
   const baseDir = options.baseDir || '';
-  const sectionsHtml = ir.blocks
-    .map(
-      (b, idx) =>
-        `<section class="sky-section sky-slide" data-block-type="${escHtml(b.type)}" data-slide-idx="${idx + 1}">\n${renderBlockHtml(b, baseDir)}\n</section>`
-    )
-    .join('\n\n');
-
-  const metaBits = [];
-  if (ir.meta.author) metaBits.push(escHtml(ir.meta.author));
-  if (ir.meta.createdAt) metaBits.push(escHtml(ir.meta.createdAt));
-  if (MODE_META[ir.style.mode]) metaBits.push(`模式：${escHtml(MODE_META[ir.style.mode].short)}`);
-  if (ir.meta.tags?.length) metaBits.push(ir.meta.tags.map(escHtml).join(' · '));
+  const mainInnerHtml = buildMainContentHtml(ir, baseDir);
 
   const runtimeMeta = JSON.stringify({
     workId: ir.id,
     title: ir.meta.title,
     mode: ir.style.mode,
     register: ir.style.register,
+    layout: ir.style.layout || 'monograph',
     theme: ir.style.theme,
     initialView: ir.style.initialView,
     bridgeUrl: ir.bridgeUrl || '',
@@ -127,7 +242,7 @@ export function compileManuscript(source, options = {}) {
   const respondBtnClass = ir.askCount > 0 ? 'sky-btn sky-btn-primary' : 'sky-btn sky-btn-ghost';
 
   const html = `<!doctype html>
-<html lang="zh-CN" data-register="${escHtml(ir.style.register)}" data-theme="${escHtml(ir.style.theme)}">
+<html lang="zh-CN" data-register="${escHtml(ir.style.register)}" data-layout="${escHtml(ir.style.layout || 'monograph')}" data-theme="${escHtml(ir.style.theme)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -139,7 +254,7 @@ export function compileManuscript(source, options = {}) {
   <header class="sky-bar">
     <div class="sky-brand">
       <span class="sky-mark"><span class="sky-mark-dot"></span>SkyShow</span>
-      <span class="sky-mode-hint">${escHtml(MODE_META[ir.style.mode]?.short || '')}</span>
+      <span class="sky-mode-hint">${escHtml(LAYOUT_META[ir.style.layout]?.short || '')} · ${escHtml(MODE_META[ir.style.mode]?.short || '')}</span>
     </div>
     <div class="sky-controls">
       <div class="sky-seg" data-seg role="group" aria-label="视图切换">
@@ -184,13 +299,7 @@ export function compileManuscript(source, options = {}) {
   </header>
 
   <main class="sky-main">
-    <div class="sky-masthead sky-slide is-current-slide" data-slide-idx="0">
-      <h1 class="sky-title">${escHtml(ir.meta.title)}</h1>
-      ${ir.meta.subtitle ? `<p class="sky-subtitle">${escHtml(ir.meta.subtitle)}</p>` : ''}
-      ${metaBits.length ? `<div class="sky-meta-row">${metaBits.join('<span class="sky-meta-sep">·</span>')}</div>` : ''}
-    </div>
-
-    ${sectionsHtml}
+    ${mainInnerHtml}
   </main>
 
   <div class="sky-float-bar${ir.askCount > 0 ? '' : ' is-hidden'}" data-float-bar>
@@ -243,18 +352,49 @@ export function compileManuscript(source, options = {}) {
 }
 
 /**
- * Compile 3 contrasting visual directions from ONE semantic manuscript in ~6ms!
+ * Compile 3 genuinely different architectural directions (DIFFERENT spatial layout skeletons,
+ * reading hierarchies, AND aesthetic systems) from ONE semantic manuscript in ~6ms!
  */
 export function compileTastingSet(source, options = {}) {
   const directions = [
-    { id: 'editorial-light', label: '东方静奢 · 宣纸浅色', register: 'editorial', theme: 'light' },
-    { id: 'swiss-light', label: '瑞士网格 · 建筑白纸', register: 'swiss', theme: 'light' },
-    { id: 'rams-dark', label: '精密仪器 · 哑光深色', register: 'rams', theme: 'dark' },
+    {
+      id: 'monograph-editorial',
+      title: '博物社论',
+      label: '博物社论 · 单栏纵深叙事',
+      summary: '先给判断，再逐屏娓娓展开 · 东方静奢宣纸',
+      layout: 'monograph',
+      register: 'editorial',
+      theme: 'light',
+    },
+    {
+      id: 'broadsheet-swiss',
+      title: '瑞士双栏',
+      label: '瑞士双栏 · 左锁结论 × 右屏直出主图',
+      summary: '左侧粘性锁定核心结论与目录，右侧首屏直看交互主图 · 瑞士建筑网格',
+      layout: 'broadsheet',
+      register: 'swiss',
+      theme: 'light',
+    },
+    {
+      id: 'cockpit-rams',
+      title: '仪表展台',
+      label: '仪表展台 · 互动主角顶置首屏 C 位',
+      summary: '翻转阅读顺序，交互沙盒/拓扑直接登顶首屏，配顶行 KPI 仪表带 · 精密仪器',
+      layout: 'cockpit',
+      register: 'rams',
+      theme: 'dark',
+    },
   ];
   const parsed = parseManuscript(source);
   return directions.map((d) => {
     const cloned = {
-      frontmatter: { ...(parsed.frontmatter || {}), register: d.register, theme: d.theme },
+      frontmatter: {
+        ...(parsed.frontmatter || {}),
+        layout: d.layout,
+        register: d.register,
+        theme: d.theme,
+        mode: parsed.frontmatter?.mode === 'deck' ? 'explainer' : (parsed.frontmatter?.mode || 'auto'),
+      },
       blocks: parsed.blocks,
     };
     const res = compileManuscript(cloned, { ...options, disableLedger: true });
