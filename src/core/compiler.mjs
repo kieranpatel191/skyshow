@@ -35,7 +35,7 @@ function loadClientRuntime() {
   return cachedClientJs;
 }
 
-function renderBlockHtml(block) {
+function renderBlockHtml(block, baseDir = '') {
   switch (block.type) {
     case 'verdict':
       return renderVerdict(block);
@@ -59,7 +59,7 @@ function renderBlockHtml(block) {
       return renderAskCard(block);
     case 'prose':
     default:
-      return renderMarkdownProse(block.markdown || '');
+      return renderMarkdownProse(block.markdown || '', baseDir);
   }
 }
 
@@ -79,10 +79,11 @@ export function compileManuscript(source, options = {}) {
     };
   }
 
+  const baseDir = options.baseDir || '';
   const sectionsHtml = ir.blocks
     .map(
       (b, idx) =>
-        `<section class="sky-section sky-slide" data-block-type="${escHtml(b.type)}" data-slide-idx="${idx + 1}">\n${renderBlockHtml(b)}\n</section>`
+        `<section class="sky-section sky-slide" data-block-type="${escHtml(b.type)}" data-slide-idx="${idx + 1}">\n${renderBlockHtml(b, baseDir)}\n</section>`
     )
     .join('\n\n');
 
@@ -147,12 +148,32 @@ export function compileManuscript(source, options = {}) {
         <button type="button" data-view-btn="deck" aria-pressed="${initialView === 'deck' ? 'true' : 'false'}">幻灯片</button>
       </div>
       <button type="button" class="sky-btn" data-appearance-toggle aria-expanded="false" aria-haspopup="true">外观</button>
-      <div class="sky-popover" data-appearance-popover role="dialog" aria-label="外观与明暗">
-        <div class="sky-pop-label"><span>视觉气质</span></div>
+      <div class="sky-popover" data-appearance-popover role="dialog" aria-label="外观与微调">
+        <div class="sky-pop-label">
+          <span>视觉气质</span>
+          <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-tweaks-reset style="padding:1px 6px;font-size:11px;">恢复默认</button>
+        </div>
         <div class="sky-swatch-grid">${swatchHtml}</div>
         <div class="sky-pop-row">
           <span>深色外观</span>
           <button type="button" class="sky-btn" data-theme-toggle aria-pressed="${ir.style.theme === 'dark' ? 'true' : 'false'}">${ir.style.theme === 'dark' ? '已开启' : '浅色纸面'}</button>
+        </div>
+        <div class="sky-pop-row">
+          <span>字号</span>
+          <div class="sky-seg" data-seg role="group" aria-label="字号微调">
+            <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
+            <button type="button" data-font-scale="md" aria-pressed="true" style="padding:2px 8px;font-size:11.5px;">标准</button>
+            <button type="button" data-font-scale="lg" aria-pressed="false" style="padding:2px 8px;font-size:11.5px;">舒展</button>
+            <button type="button" data-font-scale="xl" aria-pressed="false" style="padding:2px 8px;font-size:11.5px;">大字</button>
+          </div>
+        </div>
+        <div class="sky-pop-row">
+          <span>版面密度</span>
+          <div class="sky-seg" data-seg role="group" aria-label="密度微调">
+            <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
+            <button type="button" data-density="compact" aria-pressed="false" style="padding:2px 8px;font-size:11.5px;">紧凑</button>
+            <button type="button" data-density="comfortable" aria-pressed="true" style="padding:2px 8px;font-size:11.5px;">舒展</button>
+          </div>
         </div>
       </div>
       <button type="button" class="${respondBtnClass}" data-open-respond>
@@ -219,4 +240,24 @@ export function compileManuscript(source, options = {}) {
     html,
     compileMs: Math.round(performance.now() - t0),
   };
+}
+
+/**
+ * Compile 3 contrasting visual directions from ONE semantic manuscript in ~6ms!
+ */
+export function compileTastingSet(source, options = {}) {
+  const directions = [
+    { id: 'editorial-light', label: '东方静奢 · 宣纸浅色', register: 'editorial', theme: 'light' },
+    { id: 'swiss-light', label: '瑞士网格 · 建筑白纸', register: 'swiss', theme: 'light' },
+    { id: 'rams-dark', label: '精密仪器 · 哑光深色', register: 'rams', theme: 'dark' },
+  ];
+  const parsed = parseManuscript(source);
+  return directions.map((d) => {
+    const cloned = {
+      frontmatter: { ...(parsed.frontmatter || {}), register: d.register, theme: d.theme },
+      blocks: parsed.blocks,
+    };
+    const res = compileManuscript(cloned, { ...options, disableLedger: true });
+    return { ...d, ok: res.ok, html: res.html, compileMs: res.compileMs };
+  });
 }

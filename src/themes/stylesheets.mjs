@@ -22,11 +22,25 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: var(--sky-body-size, 15px);
   line-height: 1.72;
   font-variant-numeric: tabular-nums;
   transition: background-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
 }
+:root[data-font-scale="lg"] { --sky-body-size: 16.5px; }
+:root[data-font-scale="xl"] { --sky-body-size: 18px; }
+:root[data-density="compact"] .sky-section { margin-bottom: clamp(16px, 2.2vw, 26px); }
+:root[data-density="compact"] .sky-main { padding-top: 16px; }
+.sky-figure {
+  margin: 16px 0;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.sky-figure img { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; }
+.sky-figure figcaption { padding: 8px 14px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+.sky-figure-missing { border-style: dashed; border-color: var(--warn); }
 
 /* --- Minimal Instrument Top Bar --- */
 .sky-bar {
@@ -1137,8 +1151,16 @@ body[data-view="deck"] .sky-deck-progress { display: block; }
 
 @media print {
   .sky-bar, .sky-float-bar, .sky-deck-nav, .sky-comment-trigger, .sky-popover { display: none !important; }
-  body { background: #fff; color: #000; }
-  .sky-main { padding: 0; max-width: 100%; }
+  body { background: var(--bg); color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sky-main { padding: 12mm 10mm; max-width: 100%; }
+  body[data-print-deck="true"] .sky-slide {
+    display: block !important;
+    page-break-after: always;
+    break-after: page;
+    min-height: 92vh;
+    padding-top: 12mm;
+  }
+  body[data-print-deck="true"] .sky-slide:last-child { page-break-after: auto; break-after: auto; }
 }
 `;
 }

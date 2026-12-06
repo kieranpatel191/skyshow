@@ -57,13 +57,68 @@ document.querySelectorAll('[data-seg]').forEach((seg) => {
   window.addEventListener('resize', () => syncSegmented(seg, false), { passive: true });
 });
 
-/* --- 1. Appearance Popover (Visual Swatches + Dark/Light, Toggle-On/Off) --- */
+/* --- 1. Appearance Popover (Visual Swatches + Dark/Light + Tweaks Lite Persistence) --- */
+const TWEAKS_KEY = `skyshow_tweaks_${META.workId || 'default'}`;
+const DEFAULT_TWEAKS = {
+  register: document.documentElement.dataset.register || 'editorial',
+  theme: document.documentElement.dataset.theme || 'light',
+  fontScale: 'md',
+  density: 'comfortable',
+};
+let activeTweaks = { ...DEFAULT_TWEAKS };
+
 const appToggle = document.querySelector('[data-appearance-toggle]');
 const appPopover = document.querySelector('[data-appearance-popover]');
+const tweaksResetBtn = document.querySelector('[data-tweaks-reset]');
+const themeBtn = document.querySelector('[data-theme-toggle]');
+
+function applyTweaks(t, persist = false) {
+  activeTweaks = { ...DEFAULT_TWEAKS, ...t };
+  document.documentElement.dataset.register = activeTweaks.register;
+  document.documentElement.dataset.theme = activeTweaks.theme;
+  document.documentElement.dataset.fontScale = activeTweaks.fontScale;
+  document.documentElement.dataset.density = activeTweaks.density;
+
+  document.querySelectorAll('[data-pick-register]').forEach((b) =>
+    b.classList.toggle('is-selected', b.dataset.pickRegister === activeTweaks.register)
+  );
+  if (themeBtn) {
+    themeBtn.setAttribute('aria-pressed', activeTweaks.theme === 'dark' ? 'true' : 'false');
+    themeBtn.textContent = activeTweaks.theme === 'dark' ? '已开启' : '浅色纸面';
+  }
+  document.querySelectorAll('[data-font-scale]').forEach((b) =>
+    b.setAttribute('aria-pressed', b.dataset.fontScale === activeTweaks.fontScale ? 'true' : 'false')
+  );
+  document.querySelectorAll('[data-density]').forEach((b) =>
+    b.setAttribute('aria-pressed', b.dataset.density === activeTweaks.density ? 'true' : 'false')
+  );
+  appPopover?.querySelectorAll('[data-seg]').forEach((seg) => syncSegmented(seg, true));
+
+  const isModified =
+    activeTweaks.register !== DEFAULT_TWEAKS.register ||
+    activeTweaks.theme !== DEFAULT_TWEAKS.theme ||
+    activeTweaks.fontScale !== DEFAULT_TWEAKS.fontScale ||
+    activeTweaks.density !== DEFAULT_TWEAKS.density;
+  tweaksResetBtn?.classList.toggle('is-hidden', !isModified);
+
+  if (persist) {
+    try {
+      if (isModified) localStorage.setItem(TWEAKS_KEY, JSON.stringify(activeTweaks));
+      else localStorage.removeItem(TWEAKS_KEY);
+    } catch {}
+  }
+}
+
+try {
+  const saved = localStorage.getItem(TWEAKS_KEY);
+  if (saved) applyTweaks(JSON.parse(saved), false);
+} catch {}
+
 function setPopoverOpen(open) {
   if (!appPopover || !appToggle) return;
   appPopover.classList.toggle('is-open', open);
   appToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) requestAnimationFrame(() => appPopover.querySelectorAll('[data-seg]').forEach((seg) => syncSegmented(seg, false)));
 }
 appToggle?.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -76,21 +131,21 @@ document.addEventListener('click', (e) => {
 });
 
 document.querySelectorAll('[data-pick-register]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const reg = btn.dataset.pickRegister;
-    document.documentElement.dataset.register = reg;
-    document.querySelectorAll('[data-pick-register]').forEach((b) =>
-      b.classList.toggle('is-selected', b.dataset.pickRegister === reg)
-    );
-  });
+  btn.addEventListener('click', () => applyTweaks({ ...activeTweaks, register: btn.dataset.pickRegister }, true));
 });
-
-const themeBtn = document.querySelector('[data-theme-toggle]');
 themeBtn?.addEventListener('click', () => {
-  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  themeBtn.setAttribute('aria-pressed', next === 'dark' ? 'true' : 'false');
-  themeBtn.textContent = next === 'dark' ? '已开启' : '浅色纸面';
+  const next = activeTweaks.theme === 'dark' ? 'light' : 'dark';
+  applyTweaks({ ...activeTweaks, theme: next }, true);
+});
+document.querySelectorAll('[data-font-scale]').forEach((btn) => {
+  btn.addEventListener('click', () => applyTweaks({ ...activeTweaks, fontScale: btn.dataset.fontScale }, true));
+});
+document.querySelectorAll('[data-density]').forEach((btn) => {
+  btn.addEventListener('click', () => applyTweaks({ ...activeTweaks, density: btn.dataset.density }, true));
+});
+tweaksResetBtn?.addEventListener('click', () => {
+  applyTweaks({ ...DEFAULT_TWEAKS }, true);
+  showToast('外观已恢复默认');
 });
 
 /* --- 2. View Switch (Read <-> 16:9 Directional Deck) --- */
@@ -360,20 +415,25 @@ document.querySelectorAll('[data-claim-toggle]').forEach((btn) => {
   });
 });
 
-document.querySelectorAll('[data-plan-toggle-all]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const root = document.querySelector(`[data-plan-root="${btn.dataset.planToggleAll}"]`);
-    const expanded = btn.dataset.expanded === 'true';
-    const next = !expanded;
-    btn.dataset.expanded = String(next);
-    btn.textContent = next ? '收起细节' : '展开全部';
-    root?.querySelectorAll('.sky-claim').forEach((c) => {
-      const shouldCollapse = !next && Number(c.dataset.depth) >= 2;
-      c.classList.toggle('is-collapsed', shouldCollapse);
-      c.querySelector(':scope > .sky-claim-head [data-claim-toggle]')?.setAttribute(
-        'aria-expanded',
-        shouldCollapse ? 'false' : 'true'
+document.querySelectorAll('[data-plan-depth-seg]').forEach((seg) => {
+  const planId = seg.dataset.planDepthSeg;
+  const root = document.querySelector(`[data-plan-root="${planId}"]`);
+  seg.querySelectorAll('[data-plan-depth]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.planDepth;
+      seg.querySelectorAll('[data-plan-depth]').forEach((b) =>
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false')
       );
+      syncSegmented(seg, true);
+      root?.querySelectorAll('.sky-claim').forEach((c) => {
+        const d = Number(c.dataset.depth);
+        const shouldCollapse = mode === 'overview' ? d >= 1 : mode === 'standard' ? d >= 2 : false;
+        c.classList.toggle('is-collapsed', shouldCollapse);
+        c.querySelector(':scope > .sky-claim-head [data-claim-toggle]')?.setAttribute(
+          'aria-expanded',
+          shouldCollapse ? 'false' : 'true'
+        );
+      });
     });
   });
 });

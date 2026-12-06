@@ -10,9 +10,9 @@ description: >-
 
 ## 标准 4 步工作流
 
-1. **先读用户偏好（Preference-First）**
-   - 调用 MCP 工具 `skyshow_get_preferences`（或 CLI `skyshow config show`），获取用户当前在后台设置的首选工作方式（`preferredMode`）、已启用能力开关与默认视觉谱系（`defaultRegister` / `defaultTheme`）。
-   - 若用户未明确指定本次形态，**默认优先顺应用户偏好的工作方式**。
+1. **先读用户偏好与外观账本（Preference-First）**
+   - 调用 MCP 工具 `skyshow_get_preferences`（或 CLI `skyshow config show`），获取用户当前首选工作方式（`preferredMode`）、分场景视觉风格（`modeRegisters`）、品味笔记（`tasteNotes`）与最近外观账本（`recentLedger`）。
+   - 若用户在对话中明确表达了审美偏好（「太素了」「方案类保持浅色」），用 `skyshow_add_taste_note` 逐字记入本机品味档案。
 
 2. **按需查阅极简语法表**
    - 仅在需要核对积木块字段时读取 [references/dsl-cheatsheet.md](./references/dsl-cheatsheet.md)。

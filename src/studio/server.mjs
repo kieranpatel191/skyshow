@@ -1,11 +1,11 @@
 /**
  * SkyShow Local Studio Workbench Server (127.0.0.1, zero external deps).
- * Provides:
- * - Museum-grade Works Library + Live Interactive Preview
- * - Full Workflow Mode & Aesthetic Preference Settings UI (-> ~/.skyshow/config.json)
- * - Live Respond Webhook (/api/respond) feeding MCP & Studio Feedback Inbox
- * - Live Manuscript Compiler (/api/compile)
- * - Sanitized Diagnostics Bundle (/api/diagnostics)
+ * Encapsulates 100% of SkyShow's power behind a calm, zero-jargon Apple-grade surface:
+ * - Works Library + Live Preview + 6ms 3-Direction Instant Tasting Mode
+ * - Instant Auto-Save Preferences (Global + Scoped per-mode + Verbatim Taste Notes + Auto-Learn)
+ * - Quiet Export & Design Audit Popover (Offline HTML / PNG / Vector PDF / 16:9 Deck PDF / Markdown / Chrome Audit)
+ * - Compose Manuscript OR Scan Local Codebase in 1 click
+ * - Live Respond Webhook (/api/respond) feeding Studio Inbox & MCP
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -14,6 +14,8 @@ import {
   loadConfig,
   saveConfig,
   recordModeUsage,
+  addTasteNote,
+  removeTasteNote,
   listWorks,
   registerWork,
   listFeedback,
@@ -23,8 +25,13 @@ import {
   REGISTER_META,
   CONCRETE_MODES,
 } from '../core/config.mjs';
-import { compileManuscript } from '../core/compiler.mjs';
-import { findChromeBinary } from '../adapters/browser-audit.mjs';
+import { readLedger, recordLedgerEntry } from '../core/ledger.mjs';
+import { parseManuscript } from '../core/parser.mjs';
+import { normalizeIR } from '../core/ir.mjs';
+import { compileManuscript, compileTastingSet } from '../core/compiler.mjs';
+import { scanCodebase } from '../adapters/codebase-scanner.mjs';
+import { findChromeBinary, auditHtmlPage } from '../adapters/browser-audit.mjs';
+import { exportMarkdownSummary, exportPng, exportPdf } from '../adapters/exporter.mjs';
 import { emitMotionCss } from '../themes/motion.mjs';
 
 function readJsonBody(req) {
@@ -57,15 +64,33 @@ function sendJson(res, status, data) {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
   });
   res.end(body);
 }
 
-function renderStudioHtml(port) {
+function findWorkFiles(safeId, extraStaticDirs) {
+  const work = listWorks().find((w) => w.id === safeId);
+  const homeWorks = path.join(ensureHomeDir(), 'works');
+  const htmlCandidates = [
+    work?.htmlPath,
+    path.join(homeWorks, `${safeId}.html`),
+    ...extraStaticDirs.map((d) => path.join(d, `${safeId}.html`)),
+  ].filter(Boolean);
+  const htmlPath = htmlCandidates.find((p) => fs.existsSync(p)) || null;
+  const srcCandidates = [
+    work?.srcPath,
+    path.join(homeWorks, `${safeId}.skyshow.md`),
+  ].filter(Boolean);
+  const srcPath = srcCandidates.find((p) => fs.existsSync(p)) || null;
+  return { work, htmlPath, srcPath };
+}
+
+function renderStudioHtml() {
   const modeMetaJson = JSON.stringify(MODE_META).replace(/</g, '\\u003c');
   const regMetaJson = JSON.stringify(REGISTER_META).replace(/</g, '\\u003c');
+  const concreteJson = JSON.stringify(CONCRETE_MODES);
   const motionCss = emitMotionCss();
 
   return `<!doctype html>
@@ -115,25 +140,47 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 .rail-foot { padding: 12px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
 .stage { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
-.stage-bar { height: 50px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--bg); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+.stage-bar { height: 50px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--bg); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; position: relative; }
 .stage-title { font-family: var(--font-display); font-size: 16.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-actions { display: flex; gap: 8px; align-items: center; position: relative; flex-shrink: 0; }
 .stage-body { flex: 1; overflow: auto; position: relative; }
 .preview-frame { width: 100%; height: 100%; border: 0; display: block; background: var(--bg); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
 .preview-frame.is-ready { opacity: 1; }
 
-.panel { max-width: 800px; margin: 0 auto; padding: 30px 28px 80px; animation: studioEnter var(--dur-base) var(--ease-spring); }
-@keyframes studioEnter {
-  from { opacity: 0; transform: translate3d(0, 8px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
+/* Export / Actions Popover */
+.pop-menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: 224px;
+  padding: 6px; background: var(--canvas); border: 1px solid var(--line-strong);
+  border-radius: var(--radius); box-shadow: 0 14px 36px rgba(0,0,0,0.14);
+  transform-origin: top right; opacity: 0; transform: translateY(-6px) scale(0.96);
+  visibility: hidden; pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), visibility 0s linear var(--dur-fast);
 }
+.pop-menu.is-open { opacity: 1; transform: translateY(0) scale(1); visibility: visible; pointer-events: auto; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), visibility 0s; }
+.pop-item {
+  appearance: none; border: 0; background: transparent; width: 100%; text-align: left;
+  padding: 8px 10px; border-radius: 4px; font-family: inherit; font-size: 13px; color: var(--ink-soft);
+  cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+.pop-item:hover { background: var(--surface); color: var(--ink); }
+.pop-sep { height: 1px; background: var(--line); margin: 5px 4px; }
+
+/* 3-Direction Instant Tasting Grid */
+.tasting-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 14px; height: 100%; min-height: 520px; background: var(--bg); animation: studioEnter var(--dur-base) var(--ease-spring); }
+.tasting-col { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas); }
+.tasting-head { padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; }
+.tasting-frame { flex: 1; width: 100%; border: 0; }
+
+.panel { max-width: 820px; margin: 0 auto; padding: 30px 28px 80px; animation: studioEnter var(--dur-base) var(--ease-spring); }
+@keyframes studioEnter { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .panel h2 { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 600; }
 .save-pulse { font-size: 12.5px; color: var(--ok); opacity: 0; transform: translateY(2px); transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring); }
 .save-pulse.is-show { opacity: 1; transform: translateY(0); }
 .panel-desc { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
 .set-group { padding: 20px 0; border-top: 1px solid var(--line); }
-.set-group h3 { margin: 0 0 5px; font-size: 15px; font-weight: 600; }
-.set-help { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.set-group h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
 .mode-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .mode-card { border: 1px solid var(--line); background: var(--canvas); border-radius: 6px; padding: 13px 14px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), transform var(--dur-micro) var(--ease-press); }
 .mode-card:hover { border-color: var(--line-strong); }
@@ -148,13 +195,22 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 .swatch-dot { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(128,128,128,0.28); flex-shrink: 0; position: relative; overflow: hidden; }
 .swatch-dot::after { content: ""; position: absolute; right: 0; bottom: 0; width: 8px; height: 8px; background: var(--chip-accent); }
 .cap-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 12px; }
-.cap-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: 5px; font-size: 13px; cursor: pointer; }
+.cap-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: 5px; font-size: 13px; cursor: pointer; }
 .cap-item input { accent-color: var(--accent); width: 16px; height: 16px; }
+.scope-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px; margin-top: 10px; }
+.scope-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; background: var(--canvas); border: 1px solid var(--line); border-radius: 5px; font-size: 12.5px; }
+.scope-row select { border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: inherit; font-size: 12px; padding: 3px 6px; border-radius: 4px; }
+.taste-input-row { display: flex; gap: 8px; margin-top: 10px; }
+.text-input { flex: 1; border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink); font-family: inherit; font-size: 13px; padding: 7px 10px; border-radius: 5px; }
+.text-input:focus { outline: none; border-color: var(--accent); }
+.taste-list { display: grid; gap: 6px; margin-top: 10px; }
+.taste-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; background: var(--canvas); border: 1px solid var(--line); border-radius: 5px; font-size: 12.5px; }
 .field label { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink-soft); margin-bottom: 6px; }
 .field textarea { width: 100%; border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink); font-family: var(--font-mono); font-size: 12.5px; min-height: 220px; line-height: 1.55; padding: 12px; border-radius: 5px; }
 .field textarea:focus { outline: none; border-color: var(--accent); }
 .btn { appearance: none; border: 1px solid var(--line-strong); background: var(--canvas); color: var(--ink); font-family: inherit; font-size: 12.5px; font-weight: 500; padding: 5px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; transition: border-color var(--dur-micro) ease, background-color var(--dur-fast) ease, transform var(--dur-micro) var(--ease-press); }
 .btn:hover { border-color: var(--ink); }
+.btn[aria-pressed="true"], .btn[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--muted); }
 .btn-ghost:hover { background: var(--surface); border-color: transparent; color: var(--ink); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
@@ -165,6 +221,10 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 .fb-card pre { margin: 8px 0 0; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; color: var(--ink-soft); background: var(--surface); padding: 10px; border-radius: 4px; }
 .toast { position: fixed; top: 14px; right: 18px; z-index: 90; padding: 8px 14px; border-radius: 5px; background: var(--ink); color: var(--bg); font-size: 13px; opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring); }
 .toast.is-show { opacity: 1; transform: translateY(0); }
+@media (max-width: 960px) {
+  .tasting-grid { grid-template-columns: 1fr; height: auto; }
+  .tasting-col { min-height: 440px; }
+}
 @media (max-width: 820px) {
   .app { grid-template-columns: 1fr; }
   .rail { height: auto; position: static; }
@@ -197,7 +257,18 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
   <main class="stage">
     <header class="stage-bar">
       <div class="stage-title" id="stageTitle">SkyShow</div>
-      <div style="display:flex;gap:8px;align-items:center;" id="stageActions">
+      <div class="stage-actions" id="stageActions">
+        <button type="button" class="btn" id="tastingBtn" aria-pressed="false" style="display:none;">三方向对比</button>
+        <button type="button" class="btn" id="exportToggleBtn" aria-expanded="false" style="display:none;">导出 ▾</button>
+        <div class="pop-menu" id="exportMenu" role="menu">
+          <button type="button" class="pop-item" data-exp="html"><span>离线单文件 HTML</span><span class="pill">秒出</span></button>
+          <button type="button" class="pop-item" data-exp="png"><span>高清图片 PNG</span><span class="pill">2x</span></button>
+          <button type="button" class="pop-item" data-exp="pdf"><span>矢量长页 PDF</span><span class="pill">印刷</span></button>
+          <button type="button" class="pop-item" data-exp="deck-pdf"><span>16:9 幻灯片 PDF</span><span class="pill">演示</span></button>
+          <button type="button" class="pop-item" data-exp="md"><span>文字摘要 Markdown</span></button>
+          <div class="pop-sep"></div>
+          <button type="button" class="pop-item" data-exp="audit"><span>运行视觉与对比度体检</span></button>
+        </div>
         <a class="btn" id="openNewTabBtn" href="#" target="_blank" style="text-decoration:none;display:none;">新窗口打开</a>
       </div>
     </header>
@@ -209,14 +280,15 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 <script>
 const MODE_META = ${modeMetaJson};
 const REGISTER_META = ${regMetaJson};
-let state = { tab: 'works', works: [], config: null, feedback: [], activeWorkId: null, showAdvanced: false };
+const CONCRETE_MODES = ${concreteJson};
+let state = { tab: 'works', works: [], config: null, feedback: [], activeWorkId: null, showAdvanced: false, tasting: false, composeKind: 'manuscript' };
 
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('is-show');
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('is-show'), 2200);
+  el._t = setTimeout(() => el.classList.remove('is-show'), 2800);
 }
 
 function syncSeg(seg, animate) {
@@ -228,6 +300,13 @@ function syncSeg(seg, animate) {
   thumb.style.width = active.offsetWidth + 'px';
   thumb.style.transform = 'translate3d(' + active.offsetLeft + 'px, 0, 0)';
   if (!animate) { thumb.getBoundingClientRect(); thumb.style.transition = ''; }
+}
+
+function setExportOpen(open) {
+  const menu = document.getElementById('exportMenu');
+  const btn = document.getElementById('exportToggleBtn');
+  menu.classList.toggle('is-open', open);
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 async function autoSavePatch(patch) {
@@ -278,7 +357,7 @@ function renderRail() {
     const modeLabel = (MODE_META[w.mode] && MODE_META[w.mode].short) || w.mode || '作品';
     btn.innerHTML = '<div class="work-title">' + escapeHtml(w.title) + '</div>' +
       '<div class="work-meta"><span>' + escapeHtml(modeLabel) + '</span><span>' + escapeHtml(REGISTER_META[w.register]?.short || w.register || '') + '</span></div>';
-    btn.onclick = () => { state.tab = 'works'; state.activeWorkId = w.id; syncTabs(true); renderRail(); renderStage(); };
+    btn.onclick = () => { state.tab = 'works'; state.tasting = false; state.activeWorkId = w.id; syncTabs(true); renderRail(); renderStage(); };
     list.appendChild(btn);
   }
   const sum = document.getElementById('prefSummary');
@@ -299,32 +378,69 @@ function renderStage() {
   const body = document.getElementById('stageBody');
   const titleEl = document.getElementById('stageTitle');
   const openBtn = document.getElementById('openNewTabBtn');
+  const tastingBtn = document.getElementById('tastingBtn');
+  const exportBtn = document.getElementById('exportToggleBtn');
+  setExportOpen(false);
 
   if (state.tab === 'works') {
     const w = state.works.find(x => x.id === state.activeWorkId);
     if (!w) {
       titleEl.textContent = 'SkyShow';
-      openBtn.style.display = 'none';
+      openBtn.style.display = tastingBtn.style.display = exportBtn.style.display = 'none';
       body.innerHTML = '<div class="panel"><h2>开始你的第一个交互页</h2><p class="panel-desc">点左下角「+ 新建」，或直接在对话里让 AI 为你生成。</p></div>';
       return;
     }
     titleEl.textContent = w.title;
     const url = '/works/' + encodeURIComponent(w.id) + '.html?v=' + Date.now();
     openBtn.href = url;
-    openBtn.style.display = 'inline-flex';
+    openBtn.style.display = exportBtn.style.display = 'inline-flex';
+    tastingBtn.style.display = w.srcPath ? 'inline-flex' : 'none';
+    tastingBtn.setAttribute('aria-pressed', state.tasting ? 'true' : 'false');
+
+    if (state.tasting) {
+      const dirs = [
+        { id: 'editorial-light', label: '东方静奢 · 宣纸浅色', reg: 'editorial', theme: 'light' },
+        { id: 'swiss-light', label: '瑞士网格 · 建筑白纸', reg: 'swiss', theme: 'light' },
+        { id: 'rams-dark', label: '精密仪器 · 哑光深色', reg: 'rams', theme: 'dark' },
+      ];
+      body.innerHTML = '<div class="tasting-grid">' + dirs.map(d =>
+        '<div class="tasting-col"><div class="tasting-head"><span>' + d.label + '</span>' +
+        '<button type="button" class="btn btn-primary" data-adopt-reg="' + d.reg + '" data-adopt-theme="' + d.theme + '" style="padding:3px 9px;font-size:11.5px;">采用此气质</button></div>' +
+        '<iframe class="tasting-frame" src="/works/' + encodeURIComponent(w.id) + '.tasting/' + d.id + '.html?v=' + Date.now() + '"></iframe></div>'
+      ).join('') + '</div>';
+      body.querySelectorAll('[data-adopt-reg]').forEach(btn => {
+        btn.onclick = async () => {
+          const res = await fetch('/api/apply-style', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workId: w.id, register: btn.dataset.adoptReg, theme: btn.dataset.adoptTheme }),
+          }).then(r => r.json());
+          if (res.ok) {
+            state.tasting = false;
+            toast('已切换并保存该气质');
+            await fetchAll();
+          }
+        };
+      });
+      return;
+    }
+
     body.innerHTML = '<iframe class="preview-frame" id="previewFrame" src="' + url + '" title="' + escapeHtml(w.title) + '"></iframe>';
     const fr = document.getElementById('previewFrame');
     fr.addEventListener('load', () => fr.classList.add('is-ready'));
     return;
   }
 
-  openBtn.style.display = 'none';
+  openBtn.style.display = tastingBtn.style.display = exportBtn.style.display = 'none';
 
   if (state.tab === 'settings') {
     titleEl.textContent = '偏好设置';
     const cfg = state.config || {};
     const caps = cfg.enabledCapabilities || {};
     const usage = cfg.modeUsage || {};
+    const scoped = cfg.modeRegisters || {};
+    const notes = cfg.tasteNotes || [];
+
     const modeCards = Object.values(MODE_META).map(m => {
       const sel = cfg.preferredMode === m.id ? ' is-selected' : '';
       const countBadge = m.id !== 'smart' && usage[m.id] > 0
@@ -361,9 +477,21 @@ function renderStage() {
       '<label class="cap-item"><span>' + lbl + '</span><input type="checkbox" data-cap-key="' + k + '" ' + (caps[k] !== false ? 'checked' : '') + ' /></label>'
     ).join('');
 
+    const regSelectOpts = (cur) => ['auto', 'editorial', 'swiss', 'rams', 'daylight'].map(r =>
+      '<option value="' + r + '"' + (cur === r ? ' selected' : '') + '>' + escapeHtml(REGISTER_META[r].short) + '</option>'
+    ).join('');
+    const scopeHtml = CONCRETE_MODES.map(m =>
+      '<div class="scope-row"><span>' + escapeHtml(MODE_META[m].short) + '</span><select data-scope-reg="' + m + '">' + regSelectOpts(scoped[m] || 'auto') + '</select></div>'
+    ).join('');
+
+    const tasteHtml = notes.map(n =>
+      '<div class="taste-item"><span><span class="pill" style="margin-right:6px;">' + escapeHtml(n.scope === 'global' ? '全局' : (MODE_META[n.scope]?.short || n.scope)) + '</span>' + escapeHtml(n.text) + '</span>' +
+      '<button type="button" class="btn btn-ghost" data-del-taste="' + escapeHtml(n.id) + '" style="padding:2px 6px;font-size:11.5px;">移除</button></div>'
+    ).join('');
+
     body.innerHTML = '<div class="panel">' +
       '<div class="panel-head"><h2>你的默认工作方式</h2><span class="save-pulse" id="savePulse">✓ 已自动生效</span></div>' +
-      '<p class="panel-desc">点选即刻生效，所有接入的 AI 工具都会优先按你喜欢的形态和气质生成页面。</p>' +
+      '<p class="panel-desc">点选即刻生效，所有接入的 AI 工具都会优先按你喜欢的形态和气质生成页面，并自动避免连续撞脸。</p>' +
       '<div class="set-group"><h3>优先用哪种方式为你呈现？</h3><div class="mode-grid">' + modeCards + '</div></div>' +
       '<div class="set-group"><h3>默认视觉气质</h3><div class="swatch-row">' + swatchHtml + '</div>' +
         '<div style="margin-top:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
@@ -375,9 +503,18 @@ function renderStage() {
             '<button type="button" class="nav-tab' + (cfg.defaultTheme === 'system' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-theme="system">按题材自动</button>' +
           '</div></div></div>' +
       '<div class="set-group">' +
-        '<button type="button" class="btn btn-ghost" id="toggleAdvBtn" style="padding-left:0;">' + (state.showAdvanced ? '▾ 收起更多细节' : '▸ 更多细节（能力开关与回传习惯）') + '</button>' +
+        '<button type="button" class="btn btn-ghost" id="toggleAdvBtn" style="padding-left:0;">' + (state.showAdvanced ? '▾ 收起更多细节' : '▸ 更多细节（分场景风格、品味笔记与高级开关）') + '</button>' +
         '<div class="sky-collapse' + (state.showAdvanced ? '' : ' is-closed') + '" id="advCollapse"><div class="sky-collapse-inner">' +
-          '<div class="cap-list">' + capHtml + '</div>' +
+          '<div style="margin-top:14px;font-size:13px;font-weight:600;">按场景分别固定气质</div>' +
+          '<div class="scope-grid">' + scopeHtml + '</div>' +
+          '<div style="margin-top:16px;font-size:13px;font-weight:600;">我的品味笔记（AI 动笔前会自动参考）</div>' +
+          '<div class="taste-input-row"><input class="text-input" id="tasteInput" placeholder="例如：方案类保持宣纸浅色，数字突出对齐…" /><button type="button" class="btn" id="addTasteBtn">记下来</button></div>' +
+          '<div class="taste-list" id="tasteList">' + tasteHtml + '</div>' +
+          '<div style="margin-top:16px;font-size:13px;font-weight:600;">习惯与模块开关</div>' +
+          '<div class="cap-list">' +
+            '<label class="cap-item"><span>自动学习我的常用模式</span><input type="checkbox" id="cfgAutoLearn" ' + (cfg.autoLearnPriority !== false ? 'checked' : '') + ' /></label>' +
+            capHtml +
+          '</div>' +
           '<div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px;color:var(--ink-soft);">' +
             '<span>回传 AI 习惯</span>' +
             '<div class="sky-seg" id="respSeg"><span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>' +
@@ -417,6 +554,14 @@ function renderStage() {
         autoSavePatch({ respondMode: btn.dataset.pickResp });
       };
     });
+    body.querySelectorAll('[data-scope-reg]').forEach(sel => {
+      sel.onchange = () => {
+        const modeRegisters = {};
+        body.querySelectorAll('[data-scope-reg]').forEach(s => { modeRegisters[s.dataset.scopeReg] = s.value; });
+        autoSavePatch({ modeRegisters });
+      };
+    });
+    document.getElementById('cfgAutoLearn').onchange = (e) => autoSavePatch({ autoLearnPriority: e.target.checked });
     body.querySelectorAll('[data-cap-key]').forEach(inp => {
       inp.onchange = () => {
         const enabledCapabilities = {};
@@ -424,12 +569,34 @@ function renderStage() {
         autoSavePatch({ enabledCapabilities });
       };
     });
+    const addTaste = async () => {
+      const inp = document.getElementById('tasteInput');
+      const text = inp.value.trim();
+      if (!text) return;
+      const res = await fetch('/api/taste', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, scope: 'global' }),
+      }).then(r => r.json());
+      state.config = res.config;
+      renderStage();
+      toast('已记入你的品味档案');
+    };
+    document.getElementById('addTasteBtn').onclick = addTaste;
+    document.getElementById('tasteInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') addTaste(); });
+    body.querySelectorAll('[data-del-taste]').forEach(btn => {
+      btn.onclick = async () => {
+        const res = await fetch('/api/taste/' + encodeURIComponent(btn.dataset.delTaste), { method: 'DELETE' }).then(r => r.json());
+        state.config = res.config;
+        renderStage();
+      };
+    });
     document.getElementById('toggleAdvBtn').onclick = () => {
       state.showAdvanced = !state.showAdvanced;
       const c = document.getElementById('advCollapse');
       const b = document.getElementById('toggleAdvBtn');
       c.classList.toggle('is-closed', !state.showAdvanced);
-      b.textContent = state.showAdvanced ? '▾ 收起更多细节' : '▸ 更多细节（能力开关与回传习惯）';
+      b.textContent = state.showAdvanced ? '▾ 收起更多细节' : '▸ 更多细节（分场景风格、品味笔记与高级开关）';
       if (state.showAdvanced) setTimeout(() => syncSeg(document.getElementById('respSeg'), false), 40);
     };
     return;
@@ -446,34 +613,117 @@ function renderStage() {
 
   if (state.tab === 'compose') {
     titleEl.textContent = '新建交互页';
+    const isScan = state.composeKind === 'scan';
     const sample = '---\\ntitle: 我的新想法\\nsubtitle: 用几行清晰的语义，几毫秒生成可交互页面\\nmode: auto\\nregister: auto\\n---\\n\\n:::verdict\\nlead: **把复杂想法压缩为一页能看懂、能调参、能拍板的活文档。**\\nhighlight: SkyShow 即时生成\\ntakeaways:\\n  - 自动沿用你的偏好风格\\n  - 单文件离线可发给任何人\\n:::\\n\\n:::ask id="next_step" title="接下来先推进哪一步？"\\n- 直接接入常用 AI 工具开始使用 (推荐)\\n- 定制专属品牌视觉风格\\n:::';
-    body.innerHTML = '<div class="panel"><h2>写下几行结构，瞬间生成交互页</h2>' +
-      '<div class="field"><label for="composeSrc">内容源稿</label><textarea id="composeSrc">' + escapeHtml(sample) + '</textarea></div>' +
-      '<div style="margin-top:14px;display:flex;gap:10px;"><button type="button" class="btn btn-primary" id="compileNowBtn">生成并预览</button><span id="compileMsg" style="font-size:13px;color:var(--danger);align-self:center;"></span></div></div>';
-    document.getElementById('compileNowBtn').onclick = async () => {
-      const source = document.getElementById('composeSrc').value;
-      const res = await fetch('/api/compile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source }),
-      }).then(r => r.json());
-      if (!res.ok) {
-        document.getElementById('compileMsg').textContent = res.validation?.errors?.[0]?.message || res.error || '内容格式有误';
-        return;
-      }
-      toast('已生成（' + res.compileMs + 'ms）');
-      state.activeWorkId = res.work.id;
-      state.tab = 'works';
-      syncTabs(true);
-      await fetchAll();
-    };
+    body.innerHTML = '<div class="panel">' +
+      '<div class="panel-head"><h2>新建交互作品</h2>' +
+        '<div class="sky-seg" id="composeSeg"><span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>' +
+          '<button type="button" class="nav-tab' + (!isScan ? ' is-active' : '') + '" style="padding:5px 12px;" data-compose-kind="manuscript">写语义源稿</button>' +
+          '<button type="button" class="nav-tab' + (isScan ? ' is-active' : '') + '" style="padding:5px 12px;" data-compose-kind="scan">扫描本地项目</button>' +
+        '</div></div>' +
+      (!isScan
+        ? '<p class="panel-desc">写下简短结构，几毫秒生成离线交互页。</p><div class="field"><label for="composeSrc">内容源稿</label><textarea id="composeSrc">' + escapeHtml(sample) + '</textarea></div>' +
+          '<div style="margin-top:14px;display:flex;gap:10px;"><button type="button" class="btn btn-primary" id="compileNowBtn">生成并预览</button><span id="compileMsg" style="font-size:13px;color:var(--danger);align-self:center;"></span></div>'
+        : '<p class="panel-desc">输入本地代码仓库路径，自动扫描模块依赖与循环风险，生成带真实行号引用的交互架构图。</p>' +
+          '<div class="taste-input-row"><input class="text-input" id="scanPathInput" value="." placeholder="输入本地项目路径，例如 /Users/.../my-app" /><button type="button" class="btn btn-primary" id="scanNowBtn">扫描并生成</button></div>' +
+          '<div id="compileMsg" style="margin-top:10px;font-size:13px;color:var(--muted);"></div>') +
+      '</div>';
+
+    requestAnimationFrame(() => syncSeg(document.getElementById('composeSeg'), false));
+    body.querySelectorAll('[data-compose-kind]').forEach(btn => {
+      btn.onclick = () => { state.composeKind = btn.dataset.composeKind; renderStage(); };
+    });
+
+    if (!isScan) {
+      document.getElementById('compileNowBtn').onclick = async () => {
+        const source = document.getElementById('composeSrc').value;
+        const res = await fetch('/api/compile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source }),
+        }).then(r => r.json());
+        if (!res.ok) {
+          document.getElementById('compileMsg').textContent = res.validation?.errors?.[0]?.message || res.error || '内容格式有误';
+          return;
+        }
+        toast('已生成（' + res.compileMs + 'ms）');
+        state.activeWorkId = res.work.id;
+        state.tab = 'works';
+        syncTabs(true);
+        await fetchAll();
+      };
+    } else {
+      document.getElementById('scanNowBtn').onclick = async () => {
+        const repoPath = document.getElementById('scanPathInput').value.trim();
+        if (!repoPath) return;
+        document.getElementById('compileMsg').textContent = '正在扫描模块与依赖…';
+        const res = await fetch('/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ repoPath }),
+        }).then(r => r.json());
+        if (!res.ok) {
+          document.getElementById('compileMsg').textContent = res.error || '扫描失败';
+          return;
+        }
+        toast('已扫描 ' + res.nodeCount + ' 个模块、' + res.edgeCount + ' 条依赖');
+        state.activeWorkId = res.work.id;
+        state.tab = 'works';
+        syncTabs(true);
+        await fetchAll();
+      };
+    }
   }
 }
 
-document.querySelectorAll('.nav-tab').forEach(btn => {
-  btn.onclick = () => { state.tab = btn.dataset.tab; syncTabs(true); renderRail(); renderStage(); };
+document.querySelectorAll('.nav-tab[data-tab]').forEach(btn => {
+  btn.onclick = () => { state.tab = btn.dataset.tab; state.tasting = false; syncTabs(true); renderRail(); renderStage(); };
 });
-document.getElementById('newComposeBtn').onclick = () => { state.tab = 'compose'; renderRail(); renderStage(); };
+document.getElementById('newComposeBtn').onclick = () => { state.tab = 'compose'; state.tasting = false; renderRail(); renderStage(); };
+document.getElementById('tastingBtn').onclick = () => { state.tasting = !state.tasting; renderStage(); };
+document.getElementById('exportToggleBtn').onclick = (e) => {
+  e.stopPropagation();
+  const menu = document.getElementById('exportMenu');
+  setExportOpen(!menu.classList.contains('is-open'));
+};
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('exportMenu');
+  const btn = document.getElementById('exportToggleBtn');
+  if (menu.classList.contains('is-open') && !menu.contains(e.target) && e.target !== btn) setExportOpen(false);
+});
+document.querySelectorAll('[data-exp]').forEach(item => {
+  item.onclick = async () => {
+    setExportOpen(false);
+    const fmt = item.dataset.exp;
+    const wid = state.activeWorkId;
+    if (!wid) return;
+    if (fmt === 'html') {
+      const a = document.createElement('a');
+      a.href = '/works/' + encodeURIComponent(wid) + '.html';
+      a.download = wid + '.html';
+      a.click();
+      toast('已开始下载离线单文件 HTML');
+      return;
+    }
+    toast(fmt === 'audit' ? '正在执行真实浏览器设计体检…' : '正在生成导出文件…');
+    const res = await fetch('/api/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workId: wid, format: fmt }),
+    }).then(r => r.json());
+    if (!res.ok) { toast(res.error || '导出失败'); return; }
+    if (fmt === 'audit') {
+      const dl = res.report?.desktop?.designLint || {};
+      toast(res.report?.ok ? ('体检通过 · 对比度 ' + dl.bodyContrast + ':1 · 零重叠') : '体检发现待修项，详情已记录');
+    } else if (res.downloadUrl) {
+      const a = document.createElement('a');
+      a.href = res.downloadUrl;
+      a.download = res.filename || '';
+      a.click();
+      toast('导出完成：' + res.filename);
+    }
+  };
+});
 document.getElementById('studioThemeBtn').onclick = () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
@@ -503,9 +753,8 @@ export function startStudioServer(options = {}) {
 
     try {
       if (pathname === '/' && req.method === 'GET') {
-        const actualPort = server.address()?.port || port;
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(renderStudioHtml(actualPort));
+        res.end(renderStudioHtml());
         return;
       }
 
@@ -518,6 +767,25 @@ export function startStudioServer(options = {}) {
         const body = await readJsonBody(req);
         const updated = saveConfig(body);
         sendJson(res, 200, { ok: true, config: updated });
+        return;
+      }
+
+      if (pathname === '/api/taste' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const updated = addTasteNote(body.text, body.scope || 'global');
+        sendJson(res, 200, { ok: true, config: updated });
+        return;
+      }
+
+      if (pathname.startsWith('/api/taste/') && req.method === 'DELETE') {
+        const id = pathname.slice('/api/taste/'.length);
+        const updated = removeTasteNote(id);
+        sendJson(res, 200, { ok: true, config: updated });
+        return;
+      }
+
+      if (pathname === '/api/ledger' && req.method === 'GET') {
+        sendJson(res, 200, { ok: true, ledger: readLedger(20) });
         return;
       }
 
@@ -556,6 +824,14 @@ export function startStudioServer(options = {}) {
         fs.writeFileSync(htmlPath, result.html, 'utf8');
         if (typeof body.source === 'string') fs.writeFileSync(srcPath, body.source, 'utf8');
         recordModeUsage(result.ir.style.mode);
+        recordLedgerEntry({
+          id: result.ir.id,
+          title: result.ir.meta.title,
+          mode: result.ir.style.mode,
+          register: result.ir.style.register,
+          theme: result.ir.style.theme,
+          blockTypes: result.ir.blocks.map((b) => b.type),
+        });
         const work = registerWork({
           id: result.ir.id,
           title: result.ir.meta.title,
@@ -577,6 +853,138 @@ export function startStudioServer(options = {}) {
         return;
       }
 
+      if (pathname === '/api/scan' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetDir = path.resolve(body.repoPath || '.');
+        if (!fs.existsSync(targetDir)) {
+          sendJson(res, 400, { ok: false, error: `目录不存在: ${body.repoPath}` });
+          return;
+        }
+        const scanned = scanCodebase(targetDir);
+        const actualPort = server.address()?.port || port;
+        const result = compileManuscript(scanned.manuscript, {
+          bridgeUrl: `http://${host}:${actualPort}/api/respond`,
+        });
+        const home = ensureHomeDir();
+        const htmlPath = path.join(home, 'works', `${result.ir.id}.html`);
+        const srcPath = path.join(home, 'works', `${result.ir.id}.skyshow.md`);
+        fs.writeFileSync(htmlPath, result.html, 'utf8');
+        fs.writeFileSync(srcPath, scanned.manuscript, 'utf8');
+        recordLedgerEntry({
+          id: result.ir.id,
+          title: result.ir.meta.title,
+          mode: result.ir.style.mode,
+          register: result.ir.style.register,
+          theme: result.ir.style.theme,
+        });
+        const work = registerWork({
+          id: result.ir.id,
+          title: result.ir.meta.title,
+          subtitle: result.ir.meta.subtitle,
+          mode: result.ir.style.mode,
+          register: result.ir.style.register,
+          theme: result.ir.style.theme,
+          htmlPath,
+          srcPath,
+          compileMs: result.compileMs,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          work,
+          nodeCount: scanned.nodeCount,
+          edgeCount: scanned.edgeCount,
+          hasCycle: scanned.hasCycle,
+        });
+        return;
+      }
+
+      if (pathname === '/api/apply-style' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const safeId = String(body.workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const { work, htmlPath, srcPath } = findWorkFiles(safeId, extraStaticDirs);
+        if (!srcPath) {
+          sendJson(res, 404, { ok: false, error: '未找到该作品源稿' });
+          return;
+        }
+        const src = fs.readFileSync(srcPath, 'utf8');
+        const parsed = parseManuscript(src);
+        const patched = {
+          frontmatter: { ...(parsed.frontmatter || {}), register: body.register, theme: body.theme },
+          blocks: parsed.blocks,
+        };
+        const actualPort = server.address()?.port || port;
+        const resComp = compileManuscript(patched, {
+          workId: safeId,
+          baseDir: path.dirname(srcPath),
+          bridgeUrl: `http://${host}:${actualPort}/api/respond`,
+          disableLedger: true,
+        });
+        const targetHtml = htmlPath || path.join(ensureHomeDir(), 'works', `${safeId}.html`);
+        fs.writeFileSync(targetHtml, resComp.html, 'utf8');
+        recordLedgerEntry({
+          id: safeId,
+          title: resComp.ir.meta.title,
+          mode: resComp.ir.style.mode,
+          register: body.register,
+          theme: body.theme,
+        });
+        const updated = registerWork({
+          ...(work || {}),
+          id: safeId,
+          title: resComp.ir.meta.title,
+          mode: resComp.ir.style.mode,
+          register: body.register,
+          theme: body.theme,
+          htmlPath: targetHtml,
+          srcPath,
+        });
+        sendJson(res, 200, { ok: true, work: updated });
+        return;
+      }
+
+      if (pathname === '/api/export' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const safeId = String(body.workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        const fmt = body.format || 'pdf';
+        const { htmlPath, srcPath } = findWorkFiles(safeId, extraStaticDirs);
+        if (!htmlPath) {
+          sendJson(res, 404, { ok: false, error: '未找到作品文件' });
+          return;
+        }
+        const exportDir = path.join(ensureHomeDir(), 'exports');
+        fs.mkdirSync(exportDir, { recursive: true });
+
+        if (fmt === 'audit') {
+          const report = await auditHtmlPage(htmlPath);
+          sendJson(res, 200, { ok: true, report });
+          return;
+        }
+        if (fmt === 'md') {
+          if (!srcPath) { sendJson(res, 400, { ok: false, error: '该作品缺少源稿，无法生成摘要' }); return; }
+          const ir = normalizeIR(parseManuscript(fs.readFileSync(srcPath, 'utf8')));
+          const filename = `${safeId}.md`;
+          fs.writeFileSync(path.join(exportDir, filename), exportMarkdownSummary(ir), 'utf8');
+          sendJson(res, 200, { ok: true, filename, downloadUrl: `/exports/${encodeURIComponent(filename)}` });
+          return;
+        }
+        if (fmt === 'png') {
+          const filename = `${safeId}.png`;
+          const r = await exportPng(htmlPath, path.join(exportDir, filename), { fullPage: true });
+          if (!r.available) { sendJson(res, 503, { ok: false, error: r.reason }); return; }
+          sendJson(res, 200, { ok: true, filename, downloadUrl: `/exports/${encodeURIComponent(filename)}` });
+          return;
+        }
+        if (fmt === 'pdf' || fmt === 'deck-pdf') {
+          const filename = `${safeId}${fmt === 'deck-pdf' ? '-deck' : ''}.pdf`;
+          const r = await exportPdf(htmlPath, path.join(exportDir, filename), { mode: fmt === 'deck-pdf' ? 'deck' : 'read' });
+          if (!r.available) { sendJson(res, 503, { ok: false, error: r.reason }); return; }
+          sendJson(res, 200, { ok: true, filename, downloadUrl: `/exports/${encodeURIComponent(filename)}` });
+          return;
+        }
+        sendJson(res, 400, { ok: false, error: `不支持的导出格式: ${fmt}` });
+        return;
+      }
+
       if (pathname === '/api/diagnostics' && req.method === 'GET') {
         const cfg = loadConfig();
         sendJson(res, 200, {
@@ -589,25 +997,48 @@ export function startStudioServer(options = {}) {
           defaultRegister: cfg.defaultRegister,
           worksCount: listWorks().length,
           feedbackCount: listFeedback().length,
+          ledgerCount: readLedger(100).length,
         });
         return;
+      }
+
+      // Live 3-Direction Tasting Endpoint (/works/<id>.tasting/<dir>.html)
+      const tastingMatch = pathname.match(/^\/works\/([a-zA-Z0-9_-]+)\.tasting\/([a-z0-9-]+)\.html$/);
+      if (tastingMatch && req.method === 'GET') {
+        const [, safeId, dirId] = tastingMatch;
+        const { srcPath } = findWorkFiles(safeId, extraStaticDirs);
+        if (!srcPath) { sendJson(res, 404, { ok: false, error: 'Source not found' }); return; }
+        const set = compileTastingSet(fs.readFileSync(srcPath, 'utf8'), { workId: `${safeId}_${dirId}`, baseDir: path.dirname(srcPath) });
+        const picked = set.find((x) => x.id === dirId) || set[0];
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(picked.html);
+        return;
+      }
+
+      if (pathname.startsWith('/exports/') && req.method === 'GET') {
+        const fname = path.basename(pathname);
+        const fpath = path.join(ensureHomeDir(), 'exports', fname);
+        if (fs.existsSync(fpath)) {
+          const ext = path.extname(fname).toLowerCase();
+          const mime = ext === '.pdf' ? 'application/pdf' : ext === '.png' ? 'image/png' : 'text/markdown; charset=utf-8';
+          res.writeHead(200, {
+            'Content-Type': mime,
+            'Content-Disposition': `attachment; filename="${fname}"`,
+            'Cache-Control': 'no-store',
+          });
+          res.end(fs.readFileSync(fpath));
+          return;
+        }
       }
 
       if (pathname.startsWith('/works/') && pathname.endsWith('.html')) {
         const id = path.basename(pathname, '.html');
         const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '');
-        const work = listWorks().find((w) => w.id === safeId);
-        const candidatePaths = [
-          work?.htmlPath,
-          path.join(ensureHomeDir(), 'works', `${safeId}.html`),
-          ...extraStaticDirs.map((d) => path.join(d, `${safeId}.html`)),
-        ].filter(Boolean);
-        for (const p of candidatePaths) {
-          if (fs.existsSync(p)) {
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-            res.end(fs.readFileSync(p, 'utf8'));
-            return;
-          }
+        const { htmlPath } = findWorkFiles(safeId, extraStaticDirs);
+        if (htmlPath) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(fs.readFileSync(htmlPath, 'utf8'));
+          return;
         }
       }
 

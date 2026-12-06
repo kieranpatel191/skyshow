@@ -108,7 +108,8 @@ export async function withHeadlessChrome(fn) {
     const evalJs = async (expression) => {
       const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (r.exceptionDetails) {
-        throw new Error(r.exceptionDetails.text || JSON.stringify(r.exceptionDetails));
+        const desc = r.exceptionDetails.exception?.description || r.exceptionDetails.text || JSON.stringify(r.exceptionDetails);
+        throw new Error(desc);
       }
       return r.result?.value;
     };
@@ -178,6 +179,39 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
         return { w: Math.round(r.width), h: Math.round(r.height) };
       });
       const title = document.querySelector('h1')?.textContent?.trim() || document.title;
+      // Objective Design Lint facts (font floor, WCAG contrast, broken images, SVG pill overlaps)
+      const parseRgb = (str) => {
+        const m = String(str || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+      };
+      const lum = ([r, g, b]) => {
+        const toLin = (c) => {
+          const v = c / 255;
+          return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+      };
+      const bodyStyle = getComputedStyle(document.body);
+      const bodyFontPx = parseFloat(bodyStyle.fontSize) || 0;
+      const l1 = lum(parseRgb(bodyStyle.color));
+      const l2 = lum(parseRgb(bodyStyle.backgroundColor));
+      const bodyContrast = Number(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2));
+      const imgs = [...document.querySelectorAll('img')];
+      const brokenImages = imgs.filter(img => !img.complete || img.naturalWidth === 0).length;
+      const missingFigures = document.querySelectorAll('.sky-figure-missing').length;
+      let pillOverlaps = 0;
+      document.querySelectorAll('svg.sky-topo-svg').forEach(svg => {
+        if (document.body.dataset.view === 'deck' && !svg.closest('.is-current-slide')) return;
+        const nodes = [...svg.querySelectorAll('.sky-node-box')].map(el => el.getBoundingClientRect());
+        const pills = [...svg.querySelectorAll('.sky-edge-pill')].map(el => el.getBoundingClientRect());
+        for (const p of pills) {
+          for (const n of nodes) {
+            const ix = Math.max(0, Math.min(p.right, n.right) - Math.max(p.left, n.left));
+            const iy = Math.max(0, Math.min(p.bottom, n.bottom) - Math.max(p.top, n.top));
+            if (ix > 4 && iy > 4) pillOverlaps++;
+          }
+        }
+      });
       return {
         title,
         overflow,
@@ -188,6 +222,14 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
         canvasesValid: canvases.every(c => c.w > 150 && c.h > 120),
         register: document.documentElement.dataset.register,
         theme: document.documentElement.dataset.theme,
+        designLint: {
+          bodyFontPx,
+          bodyContrast,
+          brokenImages,
+          missingFigures,
+          pillOverlaps,
+          ok: bodyFontPx >= 14 && bodyContrast >= 4.5 && brokenImages === 0 && missingFigures === 0 && pillOverlaps === 0,
+        },
       };
     })()`);
 
@@ -341,7 +383,8 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
       desktop.overflow <= 4 &&
       mobile.overflow <= 4 &&
       desktop.svgsValid &&
-      desktop.canvasesValid;
+      desktop.canvasesValid &&
+      (desktop.designLint?.ok ?? true);
 
     return { ok, desktop, mobile, interactions, pageErrors, shots };
   });

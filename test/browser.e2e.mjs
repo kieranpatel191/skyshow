@@ -70,9 +70,10 @@ async function main() {
         assert.ok(audit.interactions.askAnswered >= 1, 'Plan ask selection must mark answered');
         assert.equal(audit.interactions.schemaRevertWorks, true, 'Schema edit + revert must work cleanly');
       }
+      assert.equal(audit.desktop.designLint?.ok, true, `${id}: Design Lint failed: ${JSON.stringify(audit.desktop.designLint)}`);
       assert.equal(audit.interactions.popoverTogglesCleanly, true, `${id}: Appearance popover must open & toggle off`);
       assert.ok((audit.interactions.cls ?? 0) <= 0.05, `${id}: Unexpected layout shift CLS=${audit.interactions.cls}`);
-      results.push({ id, ok: audit.ok, desktopOverflow: audit.desktop.overflow, mobileOverflow: audit.mobile.overflow, interactions: audit.interactions });
+      results.push({ id, ok: audit.ok, desktopOverflow: audit.desktop.overflow, mobileOverflow: audit.mobile.overflow, designLint: audit.desktop.designLint, interactions: audit.interactions });
     }
 
     // Also audit self-scanned SkyShow repo architecture
@@ -93,16 +94,58 @@ async function main() {
       await navigate(`${studio.url}/`);
       await screenshot(path.join(SHOTS_DIR, 'studio-works.png'));
 
-      // Open Settings tab, click mode card ONCE -> verify INSTANT auto-save (no Save button!)
+      // Open Settings tab, click mode card ONCE -> verify INSTANT auto-save + restored cfgAutoLearn inside More Details
       const savedPref = await evalJs(`(async () => {
         document.querySelector('[data-tab="settings"]').click();
         await new Promise(r => setTimeout(r, 150));
         document.querySelector('[data-pick-mode="plan"]').click();
-        await new Promise(r => setTimeout(r, 300));
+        document.getElementById('toggleAdvBtn').click();
+        await new Promise(r => setTimeout(r, 250));
         const res = await fetch('/api/config').then(r => r.json());
-        return { mode: res.config.preferredMode, hasSaveBtn: Boolean(document.getElementById('saveCfgBtn')) };
+        return {
+          mode: res.config.preferredMode,
+          hasSaveBtn: Boolean(document.getElementById('saveCfgBtn')),
+          hasAutoLearn: Boolean(document.getElementById('cfgAutoLearn')),
+        };
       })()`);
       await screenshot(path.join(SHOTS_DIR, 'studio-settings.png'));
+
+      // Verify 3-direction instant tasting opens 3 live frames and toggles cleanly off
+      const tastingCheck = await evalJs(`(async () => {
+        document.querySelector('[data-tab="works"]').click();
+        await new Promise(r => setTimeout(r, 150));
+        const btn = document.getElementById('tastingBtn');
+        btn.click();
+        await new Promise(r => setTimeout(r, 250));
+        const cols = document.querySelectorAll('.tasting-col iframe').length;
+        btn.click(); // toggle off
+        const afterClose = document.querySelectorAll('.tasting-col').length;
+        return { cols, afterClose };
+      })()`);
+
+      // Verify real native Chrome PDF vector export via /api/export
+      const pdfExport = await evalJs(`(async () => {
+        const res = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workId: '01-skyshow-explainer', format: 'pdf' }),
+        }).then(r => r.json());
+        if (!res.ok) return { ok: false };
+        const buf = await fetch(res.downloadUrl).then(r => r.arrayBuffer());
+        const head = new TextDecoder().decode(new Uint8Array(buf.slice(0, 5)));
+        return { ok: true, head, bytes: buf.byteLength };
+      })()`);
+
+      // Verify 3-state Plan Tree depth pill (overview | standard | all)
+      await navigate(`${studio.url}/works/03-feature-decision-plan.html`);
+      const planPill = await evalJs(`(() => {
+        const root = document.querySelector('[data-plan-root]');
+        document.querySelector('[data-plan-depth="overview"]')?.click();
+        const ovCollapsed = root.querySelectorAll('.sky-claim[data-depth="1"].is-collapsed').length;
+        document.querySelector('[data-plan-depth="all"]')?.click();
+        const allCollapsed = root.querySelectorAll('.sky-claim.is-collapsed').length;
+        return { ovCollapsed, allCollapsed };
+      })()`);
 
       // Emulate OS prefers-reduced-motion: reduce and verify CSS transition collapses cleanly
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
@@ -117,15 +160,14 @@ async function main() {
       await navigate(`${studio.url}/works/03-feature-decision-plan.html`);
       const sentStats = await evalJs(`(async () => {
         document.querySelector('.sky-opt input').click();
-        // Test inline comment + remove + Undo
         document.querySelector('[data-comment-target]')?.click();
         const inp = document.querySelector('.sky-inline-comment-box input');
         inp.value = '把默认重试改成 2 次';
         document.querySelector('[data-save-cmt]').click();
         const added = document.querySelectorAll('.sky-comment-pill').length;
-        document.querySelector('.sky-comment-pill button').click(); // remove
+        document.querySelector('.sky-comment-pill button').click();
         const removed = document.querySelectorAll('.sky-comment-pill').length;
-        document.querySelector('.sky-toast-undo')?.click(); // undo!
+        document.querySelector('.sky-toast-undo')?.click();
         const restored = document.querySelectorAll('.sky-comment-pill').length;
 
         document.querySelector('[data-open-respond]').click();
@@ -134,11 +176,17 @@ async function main() {
         const fb = await fetch('/api/feedback').then(r => r.json());
         return { added, removed, restored, sentCount: fb.feedback.length };
       })()`);
-      return { savedPref, reducedMotionOk, sentStats };
+      return { savedPref, tastingCheck, pdfExport, planPill, reducedMotionOk, sentStats };
     });
 
     assert.equal(studioCheck.savedPref.mode, 'plan', 'Studio instant auto-save failed');
     assert.equal(studioCheck.savedPref.hasSaveBtn, false, 'Studio must not require a manual Save button');
+    assert.equal(studioCheck.savedPref.hasAutoLearn, true, 'Restored autoLearnPriority toggle must exist in More Details');
+    assert.equal(studioCheck.tastingCheck.cols, 3, '3-direction instant tasting must render 3 live frames');
+    assert.equal(studioCheck.tastingCheck.afterClose, 0, 'Tasting button second click must toggle cleanly off');
+    assert.equal(studioCheck.pdfExport.ok, true, 'Native Chrome PDF export must succeed');
+    assert.equal(studioCheck.pdfExport.head, '%PDF-', 'Exported PDF must have valid %PDF- binary header');
+    assert.ok(studioCheck.planPill.ovCollapsed >= 1 && studioCheck.planPill.allCollapsed === 0, '3-state plan pill must control overview/all cleanly');
     assert.equal(studioCheck.reducedMotionOk, true, 'prefers-reduced-motion: reduce must collapse transitions');
     assert.equal(studioCheck.sentStats.added, 1);
     assert.equal(studioCheck.sentStats.removed, 0);

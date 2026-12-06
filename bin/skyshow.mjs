@@ -11,19 +11,21 @@ import {
   loadConfig,
   saveConfig,
   recordModeUsage,
+  addTasteNote,
   registerWork,
   ensureHomeDir,
   MODES,
   REGISTERS,
   THEMES,
 } from '../src/core/config.mjs';
+import { readLedger, recordLedgerEntry } from '../src/core/ledger.mjs';
 import { parseManuscript } from '../src/core/parser.mjs';
 import { normalizeIR } from '../src/core/ir.mjs';
 import { validateIR } from '../src/core/validator.mjs';
 import { compileManuscript } from '../src/core/compiler.mjs';
 import { scanCodebase } from '../src/adapters/codebase-scanner.mjs';
 import { auditHtmlPage } from '../src/adapters/browser-audit.mjs';
-import { exportMarkdownSummary, exportPng, exportDeckFrames } from '../src/adapters/exporter.mjs';
+import { exportMarkdownSummary, exportPng, exportPdf, exportDeckFrames } from '../src/adapters/exporter.mjs';
 import { startStudioServer } from '../src/studio/server.mjs';
 import { startMcpStdioServer } from '../src/mcp/server.mjs';
 
@@ -61,8 +63,10 @@ function printHelp() {
   skyshow validate <file.skyshow.md>
   skyshow scan <repoDir> [--out <out.html>]
   skyshow audit <file.html> [--shots <dir>]
-  skyshow export <file> --format png|md|deck-frames --out <path>
+  skyshow export <file> --format pdf|deck-pdf|png|md|deck-frames --out <path>
   skyshow config [show | set <key> <val>] [--json]
+  skyshow taste [list | add "<品味原话>" [--scope global|plan|...]]
+  skyshow ledger
   skyshow studio [--port 4173] [--no-open]
   skyshow mcp
   skyshow build-examples [--out <dir>]
@@ -107,6 +111,24 @@ async function main() {
     process.exit(1);
   }
 
+  if (cmd === 'taste') {
+    const sub = pos[1] || 'list';
+    if (sub === 'add') {
+      const text = pos.slice(2).join(' ');
+      if (!text) { console.error('用法: skyshow taste add "<品味原话>" [--scope global|plan|...]'); process.exit(1); }
+      const updated = addTasteNote(text, flags.scope || 'global');
+      console.log(JSON.stringify({ ok: true, tasteNotes: updated.tasteNotes }, null, 2));
+      return;
+    }
+    console.log(JSON.stringify({ ok: true, tasteNotes: loadConfig().tasteNotes || [] }, null, 2));
+    return;
+  }
+
+  if (cmd === 'ledger') {
+    console.log(JSON.stringify({ ok: true, ledger: readLedger(20) }, null, 2));
+    return;
+  }
+
   if (cmd === 'validate') {
     const file = pos[1];
     if (!file) { console.error('请提供 .skyshow.md 文件路径'); process.exit(1); }
@@ -130,7 +152,11 @@ async function main() {
       ...(flags.register && REGISTERS.includes(flags.register) ? { defaultRegister: flags.register } : {}),
       ...(flags.theme && THEMES.includes(flags.theme) ? { defaultTheme: flags.theme } : {}),
     };
-    const res = compileManuscript(src, { config: overrideCfg, bridgeUrl: flags.bridge || '' });
+    const res = compileManuscript(src, {
+      config: overrideCfg,
+      baseDir: path.dirname(absFile),
+      bridgeUrl: flags.bridge || '',
+    });
     if (!res.ok) {
       console.error('编译校验失败:', JSON.stringify(res.validation.errors, null, 2));
       process.exit(1);
@@ -142,6 +168,14 @@ async function main() {
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, res.html, 'utf8');
     recordModeUsage(res.ir.style.mode);
+    recordLedgerEntry({
+      id: res.ir.id,
+      title: res.ir.meta.title,
+      mode: res.ir.style.mode,
+      register: res.ir.style.register,
+      theme: res.ir.style.theme,
+      blockTypes: res.ir.blocks.map((b) => b.type),
+    });
     registerWork({
       id: res.ir.id,
       title: res.ir.meta.title,
@@ -168,8 +202,17 @@ async function main() {
     const outPath = flags.out
       ? path.resolve(flags.out)
       : path.join(ensureHomeDir(), 'works', `${res.ir.id}.html`);
+    const srcPath = path.join(ensureHomeDir(), 'works', `${res.ir.id}.skyshow.md`);
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, res.html, 'utf8');
+    fs.writeFileSync(srcPath, scanned.manuscript, 'utf8');
+    recordLedgerEntry({
+      id: res.ir.id,
+      title: res.ir.meta.title,
+      mode: res.ir.style.mode,
+      register: res.ir.style.register,
+      theme: res.ir.style.theme,
+    });
     registerWork({
       id: res.ir.id,
       title: res.ir.meta.title,
@@ -178,6 +221,7 @@ async function main() {
       register: res.ir.style.register,
       theme: res.ir.style.theme,
       htmlPath: outPath,
+      srcPath,
       compileMs: res.compileMs,
     });
     console.log(JSON.stringify({ ok: true, nodeCount: scanned.nodeCount, edgeCount: scanned.edgeCount, hasCycle: scanned.hasCycle, outPath }, null, 2));
@@ -210,6 +254,9 @@ async function main() {
       console.log(JSON.stringify({ ok: true, format: 'md', outputPath: path.resolve(out) }));
     } else if (fmt === 'png') {
       const r = await exportPng(file, out, { fullPage: Boolean(flags.full) });
+      console.log(JSON.stringify(r, null, 2));
+    } else if (fmt === 'pdf' || fmt === 'deck-pdf') {
+      const r = await exportPdf(file, out, { mode: fmt === 'deck-pdf' ? 'deck' : 'read' });
       console.log(JSON.stringify(r, null, 2));
     } else if (fmt === 'deck-frames') {
       const r = await exportDeckFrames(file, path.resolve(out));

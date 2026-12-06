@@ -1,6 +1,38 @@
 /**
- * Base HTML helpers + Conclusion-first, Metrics, Prose, Compare, Steps, Code, Ask renderers.
+ * Base HTML helpers + Conclusion-first, Metrics, Prose (with offline base64 image inlining),
+ * Compare, Steps, Code, Ask renderers.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
+const MIME_BY_EXT = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+};
+
+export function resolveOfflineImageSrc(rawSrc, baseDir = '') {
+  const src = String(rawSrc || '').trim();
+  if (!src) return { src: '', inlined: false, missing: false };
+  if (/^(https?:\/\/|data:image\/)/i.test(src)) {
+    return { src, inlined: src.startsWith('data:'), missing: false };
+  }
+  const abs = baseDir ? path.resolve(baseDir, src) : path.resolve(src);
+  const ext = path.extname(abs).toLowerCase();
+  const mime = MIME_BY_EXT[ext];
+  if (!mime || !fs.existsSync(abs)) {
+    return { src, inlined: false, missing: true };
+  }
+  try {
+    const b64 = fs.readFileSync(abs).toString('base64');
+    return { src: `data:${mime};base64,${b64}`, inlined: true, missing: false };
+  } catch {
+    return { src, inlined: false, missing: true };
+  }
+}
 
 export function escHtml(str) {
   return String(str ?? '')
@@ -21,7 +53,7 @@ export function renderInlineMd(str) {
   return out;
 }
 
-export function renderMarkdownProse(md) {
+export function renderMarkdownProse(md, baseDir = '') {
   const lines = String(md || '').split('\n');
   const html = [];
   let listType = null;
@@ -37,6 +69,22 @@ export function renderMarkdownProse(md) {
     const t = raw.trim();
     if (!t) {
       closeList();
+      continue;
+    }
+    const imgMatch = t.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch) {
+      closeList();
+      const alt = imgMatch[1];
+      const resolved = resolveOfflineImageSrc(imgMatch[2], baseDir);
+      if (resolved.src && !resolved.missing) {
+        html.push(
+          `<figure class="sky-figure"><img src="${escHtml(resolved.src)}" alt="${escHtml(alt)}" loading="lazy" />${
+            alt ? `<figcaption>${escHtml(alt)}</figcaption>` : ''
+          }</figure>`
+        );
+      } else {
+        html.push(`<figure class="sky-figure sky-figure-missing"><figcaption>图片未找到：${escHtml(imgMatch[2])}</figcaption></figure>`);
+      }
       continue;
     }
     if (t.startsWith('### ')) {

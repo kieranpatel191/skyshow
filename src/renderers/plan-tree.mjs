@@ -80,8 +80,11 @@ export function renderPlanTree(block) {
       <div>
         <h2 class="sky-sec-title">${escHtml(block.title || '实施方案')}</h2>
       </div>
-      <div style="display:flex;gap:6px;">
-        <button type="button" class="sky-btn sky-btn-ghost" data-plan-toggle-all="${escHtml(block.id)}" data-expanded="false">展开全部</button>
+      <div class="sky-seg" data-seg data-plan-depth-seg="${escHtml(block.id)}" role="group" aria-label="展开层级">
+        <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
+        <button type="button" data-plan-depth="overview" aria-pressed="false">概览</button>
+        <button type="button" data-plan-depth="standard" aria-pressed="true">标准</button>
+        <button type="button" data-plan-depth="all" aria-pressed="false">全部</button>
       </div>
     </div>
     <div data-plan-root="${escHtml(block.id)}">

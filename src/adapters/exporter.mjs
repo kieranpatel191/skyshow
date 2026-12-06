@@ -54,6 +54,36 @@ export async function exportPng(htmlPath, outPngPath, options = {}) {
   });
 }
 
+export async function exportPdf(htmlPath, outPdfPath, options = {}) {
+  const url = pathToFileURL(path.resolve(htmlPath)).href;
+  const isDeck = options.mode === 'deck';
+  return withHeadlessChrome(async ({ send, evalJs, navigate, setViewport }) => {
+    await setViewport(isDeck ? 1280 : 1200, isDeck ? 720 : 900, 2);
+    await navigate(url);
+    if (isDeck) {
+      await evalJs(`(() => {
+        document.body.dataset.view = 'read';
+        document.body.dataset.printDeck = 'true';
+      })()`);
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    const { data } = await send('Page.printToPDF', {
+      printBackground: true,
+      landscape: isDeck,
+      paperWidth: isDeck ? 11 : 8.27,
+      paperHeight: isDeck ? 6.1875 : 11.69,
+      marginTop: isDeck ? 0 : 0.4,
+      marginBottom: isDeck ? 0 : 0.4,
+      marginLeft: isDeck ? 0 : 0.4,
+      marginRight: isDeck ? 0 : 0.4,
+    });
+    const abs = path.resolve(outPdfPath);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, Buffer.from(data, 'base64'));
+    return { ok: true, mode: isDeck ? 'deck' : 'read', outputPath: abs, bytes: Buffer.byteLength(data, 'base64') };
+  });
+}
+
 export async function exportDeckFrames(htmlPath, outDir) {
   const url = pathToFileURL(path.resolve(htmlPath)).href;
   fs.mkdirSync(outDir, { recursive: true });

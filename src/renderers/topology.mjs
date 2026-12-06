@@ -244,9 +244,9 @@ export function renderTopology(block) {
   const stepBar = steps.length
     ? `<div class="sky-topo-bar">
         <div class="sky-step-strip">
-          <button type="button" class="sky-btn" data-topo-prev aria-label="上一步">‹</button>
+          <button type="button" class="sky-btn" data-topo-prev aria-label="上一步" title="上一步">‹</button>
           <button type="button" class="sky-btn sky-btn-primary" data-topo-play>回放</button>
-          <button type="button" class="sky-btn" data-topo-next aria-label="下一步">›</button>
+          <button type="button" class="sky-btn" data-topo-next aria-label="下一步" title="下一步">›</button>
           <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-topo-reset>显示全景</button>
         </div>
         <div class="sky-step-strip">

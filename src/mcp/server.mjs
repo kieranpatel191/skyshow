@@ -8,6 +8,7 @@ import {
   loadConfig,
   saveConfig,
   recordModeUsage,
+  addTasteNote,
   listWorks,
   registerWork,
   listFeedback,
@@ -15,6 +16,7 @@ import {
   MODE_META,
   REGISTER_META,
 } from '../core/config.mjs';
+import { readLedger, recordLedgerEntry } from '../core/ledger.mjs';
 import { parseManuscript } from '../core/parser.mjs';
 import { normalizeIR } from '../core/ir.mjs';
 import { validateIR } from '../core/validator.mjs';
@@ -90,15 +92,31 @@ const TOOLS = [
     description: 'List compiled SkyShow works registered in local Studio library.',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'skyshow_add_taste_note',
+    description: 'Record a verbatim user aesthetic preference note scoped to global or a specific mode so future SkyShow pages honor the user taste automatically.',
+    inputSchema: {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: { type: 'string' },
+        scope: { type: 'string', enum: ['global', 'explainer', 'topology', 'plan', 'sandbox', 'deck'] },
+      },
+    },
+  },
 ];
 
 export function handleToolCall(name, args = {}) {
   if (name === 'skyshow_get_preferences') {
     return {
       config: loadConfig(),
+      recentLedger: readLedger(8),
       modes: MODE_META,
       registers: REGISTER_META,
     };
+  }
+  if (name === 'skyshow_add_taste_note') {
+    return { ok: true, config: addTasteNote(args.text, args.scope || 'global') };
   }
   if (name === 'skyshow_set_preferences') {
     return { ok: true, config: saveConfig(args) };
@@ -126,6 +144,14 @@ export function handleToolCall(name, args = {}) {
     fs.writeFileSync(htmlPath, res.html, 'utf8');
     fs.writeFileSync(srcPath, String(args.manuscript || ''), 'utf8');
     recordModeUsage(res.ir.style.mode);
+    recordLedgerEntry({
+      id: res.ir.id,
+      title: res.ir.meta.title,
+      mode: res.ir.style.mode,
+      register: res.ir.style.register,
+      theme: res.ir.style.theme,
+      blockTypes: res.ir.blocks.map((b) => b.type),
+    });
     const work = registerWork({
       id: res.ir.id,
       title: res.ir.meta.title,

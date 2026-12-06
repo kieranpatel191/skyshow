@@ -10,12 +10,15 @@ import {
   saveConfig,
   migrateConfig,
   recordModeUsage,
+  addTasteNote,
+  removeTasteNote,
   resolveEffectiveStyle,
 } from '../src/core/config.mjs';
+import { readLedger, recordLedgerEntry } from '../src/core/ledger.mjs';
 import { parseManuscript } from '../src/core/parser.mjs';
 import { normalizeIR } from '../src/core/ir.mjs';
 import { validateIR } from '../src/core/validator.mjs';
-import { compileManuscript } from '../src/core/compiler.mjs';
+import { compileManuscript, compileTastingSet } from '../src/core/compiler.mjs';
 import { scanCodebase } from '../src/adapters/codebase-scanner.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -119,6 +122,46 @@ test('All 5 flagship examples compile offline in <150ms with zero external CDN l
     assert.ok(!/<script[^>]+src=["']https?:/i.test(res.html), `${f} must have zero external script CDNs`);
     assert.ok(!/<link[^>]+href=["']https?:/i.test(res.html), `${f} must have zero external stylesheet CDNs`);
   }
+});
+
+test('Visual Ledger rotates auto register to prevent repetition, scoped taste & base64 images work', () => {
+  withTempHome((dir) => {
+    // 1. Visual Ledger anti-repetition rotation after 2 identical deliveries
+    recordLedgerEntry({ id: 'w1', mode: 'explainer', register: 'editorial', theme: 'light' });
+    recordLedgerEntry({ id: 'w2', mode: 'explainer', register: 'editorial', theme: 'light' });
+    const recent = readLedger(8);
+    assert.equal(recent.length, 2);
+    const cfg = loadConfig();
+    const fresh = resolveEffectiveStyle({ mode: 'auto', register: 'auto' }, [{ type: 'prose', markdown: 'hi' }], cfg, recent);
+    assert.equal(fresh.register, 'swiss', 'After 2 editorial works, auto mode must rotate to swiss');
+    assert.equal(fresh.ledgerRotated, true);
+
+    // 2. Scoped modeRegister overrides global auto without bleeding globally
+    const scopedCfg = saveConfig({ modeRegisters: { plan: 'daylight' } });
+    const planStyle = resolveEffectiveStyle({ mode: 'plan', register: 'auto' }, [], scopedCfg, recent);
+    assert.equal(planStyle.register, 'daylight');
+
+    // 3. Verbatim taste notes add & remove
+    const withNote = addTasteNote('方案类保持宣纸浅色', 'plan');
+    assert.equal(withNote.tasteNotes.length, 1);
+    const noteId = withNote.tasteNotes[0].id;
+    const removed = removeTasteNote(noteId);
+    assert.equal(removed.tasteNotes.length, 0);
+
+    // 4. Local SVG image auto-inlines as data:image/svg+xml;base64
+    const svgPath = path.join(dir, 'mark.svg');
+    fs.writeFileSync(svgPath, '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#002FA7"/></svg>');
+    const imgDoc = `---\ntitle: 带图单文件\n---\n![品牌图标](./mark.svg)\n`;
+    const compiled = compileManuscript(imgDoc, { baseDir: dir });
+    assert.equal(compiled.ok, true);
+    assert.ok(compiled.html.includes('data:image/svg+xml;base64,'));
+
+    // 5. 6ms 3-direction tasting set compiles 3 contrasting themes cleanly
+    const tasting = compileTastingSet(`---\ntitle: 三方向测试\n---\n:::verdict\nlead: 一稿三味\n:::`);
+    assert.equal(tasting.length, 3);
+    assert.deepEqual(tasting.map((t) => t.register), ['editorial', 'swiss', 'rams']);
+    assert.ok(tasting.every((t) => t.ok && t.html.includes('<!doctype html>')));
+  });
 });
 
 test('Self-scan of SkyShow codebase produces valid DAG architecture with real file:line refs', () => {

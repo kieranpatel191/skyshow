@@ -4,6 +4,7 @@
  */
 import crypto from 'node:crypto';
 import { resolveEffectiveStyle } from './config.mjs';
+import { readLedger } from './ledger.mjs';
 
 export function slugify(str) {
   const ascii = String(str || '')
@@ -29,7 +30,8 @@ export function normalizeIR(parsed, options = {}) {
     id: b.id || `${b.type}_${idx + 1}`,
   }));
 
-  const resolved = resolveEffectiveStyle(fm, blocks, options.config || null);
+  const recentLedger = options.disableLedger ? [] : (options.recentLedger || readLedger(8));
+  const resolved = resolveEffectiveStyle(fm, blocks, options.config || null, recentLedger);
   const title = fm.title || 'SkyShow 交互作品';
   const workId = options.workId || fm.id || slugify(title);
 

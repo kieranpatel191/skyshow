@@ -65,10 +65,23 @@ test('Studio HTTP server supports preference persistence, live compile, and Resp
     assert.equal(inbox.feedback.length, 1);
     assert.equal(inbox.feedback[0].decisions[0].selected[0], '同意');
 
-    // 5. Sanitized diagnostics endpoint
+    // 5. Tasting endpoint + Taste note + Codebase scan + Sanitized diagnostics
+    const tastingRes = await fetch(`${studio.url}/works/studio-live-1.tasting/rams-dark.html`);
+    assert.equal(tastingRes.status, 200);
+    const tastingHtml = await tastingRes.text();
+    assert.ok(tastingHtml.includes('data-register="rams"'));
+
+    const tasteRes = await fetch(`${studio.url}/api/taste`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '字号不要太小', scope: 'global' }),
+    }).then((r) => r.json());
+    assert.equal(tasteRes.config.tasteNotes.length, 1);
+
     const diag = await fetch(`${studio.url}/api/diagnostics`).then((r) => r.json());
     assert.equal(diag.ok, true);
     assert.equal(diag.preferredMode, 'sandbox');
+    assert.ok(diag.ledgerCount >= 1);
   } finally {
     studio.server.closeAllConnections?.();
     studio.server.close();

@@ -67,7 +67,7 @@ test('MCP stdio server handles initialize, preferences, compile, scan_repo & wor
 
     assert.equal(res.length, 6);
     assert.equal(res[0].result.serverInfo.name, 'skyshow');
-    assert.equal(res[1].result.tools.length, 7);
+    assert.equal(res[1].result.tools.length, 8);
 
     const prefs = JSON.parse(res[3].result.content[0].text);
     assert.equal(prefs.config.preferredMode, 'plan');

@@ -75,6 +75,14 @@ export const DEFAULT_CONFIG = {
     respond: true,
   },
   defaultRegister: 'auto',
+  modeRegisters: {
+    explainer: 'auto',
+    topology: 'auto',
+    plan: 'auto',
+    sandbox: 'auto',
+    deck: 'auto',
+  },
+  tasteNotes: [],
   defaultTheme: 'light',
   respondMode: 'bridge_first',
   autoOpenBrowser: true,
@@ -124,6 +132,11 @@ export function migrateConfig(raw) {
       ...DEFAULT_CONFIG.enabledCapabilities,
       ...(src.enabledCapabilities && typeof src.enabledCapabilities === 'object' ? src.enabledCapabilities : {}),
     },
+    modeRegisters: {
+      ...DEFAULT_CONFIG.modeRegisters,
+      ...(src.modeRegisters && typeof src.modeRegisters === 'object' ? src.modeRegisters : {}),
+    },
+    tasteNotes: Array.isArray(src.tasteNotes) ? src.tasteNotes : [],
     modeUsage: {
       ...DEFAULT_CONFIG.modeUsage,
       ...(src.modeUsage && typeof src.modeUsage === 'object' ? src.modeUsage : {}),
@@ -182,6 +195,11 @@ export function saveConfig(patch) {
       ...current.enabledCapabilities,
       ...(patch?.enabledCapabilities || {}),
     },
+    modeRegisters: {
+      ...current.modeRegisters,
+      ...(patch?.modeRegisters || {}),
+    },
+    tasteNotes: Array.isArray(patch?.tasteNotes) ? patch.tasteNotes : current.tasteNotes,
     modeUsage: {
       ...current.modeUsage,
       ...(patch?.modeUsage || {}),
@@ -217,14 +235,33 @@ export function recordModeUsage(mode) {
   return saveConfig({ modeUsage: nextUsage, favoriteMode });
 }
 
+export function addTasteNote(text, scope = 'global') {
+  const clean = String(text || '').trim();
+  if (!clean) return loadConfig();
+  const cfg = loadConfig();
+  const note = {
+    id: `taste_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    scope: CONCRETE_MODES.includes(scope) || scope === 'global' ? scope : 'global',
+    text: clean,
+    addedAt: new Date().toISOString(),
+  };
+  const nextNotes = [note, ...(cfg.tasteNotes || []).filter((n) => n.text !== clean)].slice(0, 40);
+  return saveConfig({ tasteNotes: nextNotes });
+}
+
+export function removeTasteNote(noteId) {
+  const cfg = loadConfig();
+  return saveConfig({ tasteNotes: (cfg.tasteNotes || []).filter((n) => n.id !== noteId) });
+}
+
 /**
  * Resolve effective mode, register, and theme combining:
  * 1) Explicit document frontmatter (unless 'auto')
- * 2) User's pinned/preferred workflow in ~/.skyshow/config.json
+ * 2) User's pinned/preferred workflow & scoped modeRegisters in ~/.skyshow/config.json
  * 3) Document content signals (which blocks actually appear)
- * 4) Learned usage preference
+ * 4) Visual Ledger anti-repetition rotation (only when auto)
  */
-export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = null) {
+export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = null, recentLedger = null) {
   const cfg = config || loadConfig();
   const enabled = cfg.enabledCapabilities || DEFAULT_CONFIG.enabledCapabilities;
 
@@ -241,7 +278,6 @@ export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = nu
       mode = cfg.preferredMode;
       modeReason = `遵循用户首选工作方式「${MODE_META[mode]?.short || mode}」`;
     } else {
-      // Smart mode: honor document content + user's favoriteMode tie-breaker
       const candidates = [];
       if (hasSandbox && enabled.sandbox) candidates.push('sandbox');
       if (hasPlan && enabled.plan) candidates.push('plan');
@@ -252,7 +288,6 @@ export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = nu
         mode = cfg.favoriteMode;
         modeReason = `智能匹配且命中你的偏好模式「${MODE_META[mode]?.short}」`;
       } else {
-        // Rank candidates by user's modePriority order
         candidates.sort((a, b) => cfg.modePriority.indexOf(a) - cfg.modePriority.indexOf(b));
         mode = candidates[0];
         modeReason = `按内容结构与你的优先级自动选择「${MODE_META[mode]?.short}」`;
@@ -260,17 +295,29 @@ export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = nu
     }
   }
 
-  // Register resolution (Dual-Flagship Default: Editorial Serene × Swiss Architectural, Rams for Instrument/Sandbox)
+  // Register resolution: frontmatter -> scoped modeRegisters[mode] -> global defaultRegister -> auto + ledger rotation
   let register = frontmatter.register && frontmatter.register !== 'auto' ? frontmatter.register : null;
+  let ledgerRotated = false;
   if (!register) {
-    if (cfg.defaultRegister && cfg.defaultRegister !== 'auto') {
+    const scoped = cfg.modeRegisters?.[mode];
+    if (scoped && scoped !== 'auto' && ['editorial', 'swiss', 'rams', 'daylight'].includes(scoped)) {
+      register = scoped;
+    } else if (cfg.defaultRegister && cfg.defaultRegister !== 'auto') {
       register = cfg.defaultRegister;
-    } else if (mode === 'topology') {
-      register = 'swiss';
-    } else if (mode === 'sandbox') {
-      register = 'editorial';
     } else {
-      register = 'editorial';
+      const baseAuto = mode === 'topology' ? 'swiss' : mode === 'deck' ? 'rams' : 'editorial';
+      if (Array.isArray(recentLedger) && recentLedger.length >= 2) {
+        const lastTwoSame = recentLedger.slice(0, 2).every((r) => r.register === baseAuto);
+        if (lastTwoSame) {
+          const rotMap = { editorial: 'swiss', swiss: 'daylight', rams: 'editorial', daylight: 'editorial' };
+          register = rotMap[baseAuto] || baseAuto;
+          ledgerRotated = register !== baseAuto;
+        } else {
+          register = baseAuto;
+        }
+      } else {
+        register = baseAuto;
+      }
     }
   }
   if (!['editorial', 'swiss', 'rams', 'daylight'].includes(register)) register = 'editorial';
@@ -288,6 +335,7 @@ export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = nu
     mode,
     modeReason,
     register,
+    ledgerRotated,
     theme,
     initialView: mode === 'deck' ? 'deck' : 'read',
     respondMode: cfg.respondMode || 'bridge_first',
