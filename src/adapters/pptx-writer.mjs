@@ -102,6 +102,12 @@ const PALETTES = {
   'rams-dark': { bg: '0E1013', surface: '15181D', ink: 'ECEEF1', muted: '88909B', accent: 'E08A2E' },
   'daylight-light': { bg: 'F5F5F7', surface: 'FFFFFF', ink: '1D1D1F', muted: '6E6E73', accent: '0066CC' },
   'daylight-dark': { bg: '111113', surface: '1B1B1F', ink: 'F5F5F7', muted: '8E8E93', accent: '54A3FF' },
+  'roastery-light': { bg: 'F7F3EB', surface: 'EFE8DC', ink: '221813', muted: '766357', accent: 'B5531A' },
+  'roastery-dark': { bg: '14100E', surface: '1D1714', ink: 'F2E8DC', muted: '9A8879', accent: 'E48B4E' },
+  'atelier-light': { bg: 'F6F6F2', surface: 'ECECE5', ink: '191B1A', muted: '646B67', accent: '1A5C61' },
+  'atelier-dark': { bg: '101414', surface: '171D1D', ink: 'EAF0EE', muted: '889993', accent: '56B8BD' },
+  'press-light': { bg: 'F7F6F1', surface: 'EEEDE6', ink: '121316', muted: '5E616B', accent: 'B83025' },
+  'press-dark': { bg: '111215', surface: '191B20', ink: 'F1F0EC', muted: '8E9099', accent: 'EC6A5E' },
 };
 
 function makeTextBox(id, x, y, cx, cy, paragraphs, fillHex = null) {

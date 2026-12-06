@@ -242,6 +242,8 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   const nodeEls = [...wrap.querySelectorAll('.sky-node')];
   const edgeEls = [...wrap.querySelectorAll('.sky-edge')];
   const stepBtns = [...wrap.querySelectorAll('[data-topo-step]')];
+  const scenBtns = [...wrap.querySelectorAll('[data-topo-scenario]')];
+  const scenarios = data.scenarios || [];
   const playBtn = wrap.querySelector('[data-topo-play]');
   const stageEl = wrap.querySelector('[data-topo-stage]');
   const cameraEl = wrap.querySelector('[data-topo-camera]');
@@ -249,6 +251,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   const probeBtn = wrap.querySelector('[data-topo-probe]');
   const particleLayer = wrap.querySelector('[data-flow-particles]');
   let stepIdx = -1;
+  let activeScenarioIdx = -1;
   let focusedNodeId = null;
   let playTimer = null;
   let probeMode = false;
@@ -373,15 +376,55 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   function resetAll() {
     stopPlay();
     stepIdx = -1;
+    activeScenarioIdx = -1;
     focusedNodeId = null;
     probeMode = false;
     probeStart = null;
     probeBtn?.setAttribute('aria-pressed', 'false');
-    nodeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
+    scenBtns.forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    nodeEls.forEach((el) => el.classList.remove('is-active', 'is-dim', 'is-fault'));
     edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
     stepBtns.forEach((b) => b.classList.remove('is-current'));
     setInspector(null);
   }
+
+  function applyScenario(idx) {
+    if (activeScenarioIdx === idx) {
+      resetAll();
+      return;
+    }
+    const sc = scenarios[idx];
+    if (!sc) return;
+    stopPlay();
+    stepIdx = -1;
+    focusedNodeId = null;
+    probeMode = false;
+    probeBtn?.setAttribute('aria-pressed', 'false');
+    stepBtns.forEach((b) => b.classList.remove('is-current'));
+    activeScenarioIdx = idx;
+    scenBtns.forEach((b, i) => b.setAttribute('aria-pressed', i === idx ? 'true' : 'false'));
+
+    const faultSet = new Set(sc.fault || []);
+    const activeSet = new Set(sc.active || []);
+    const edgeSet = new Set(sc.edges || []);
+    const anyFocus = activeSet.size > 0 || faultSet.size > 0;
+
+    nodeEls.forEach((el) => {
+      const id = el.dataset.nodeId;
+      el.classList.toggle('is-fault', faultSet.has(id));
+      el.classList.toggle('is-active', activeSet.has(id));
+      el.classList.toggle('is-dim', anyFocus && !activeSet.has(id) && !faultSet.has(id));
+    });
+    edgeEls.forEach((el) => {
+      const key = el.dataset.edge;
+      const hit = edgeSet.size > 0 ? edgeSet.has(key) : (activeSet.has(el.dataset.from) && activeSet.has(el.dataset.to));
+      el.classList.toggle('is-active', hit);
+      el.classList.toggle('is-dim', edgeSet.size > 0 ? !hit : (anyFocus && !hit));
+    });
+    setInspector(`<span><strong>${sc.title}</strong> — ${sc.note || ''}</span>`);
+  }
+
+  scenBtns.forEach((b) => b.addEventListener('click', () => applyScenario(Number(b.dataset.topoScenario))));
 
   function highlightNode(nodeId) {
     if (probeMode) {
@@ -990,7 +1033,88 @@ updateRespondCounters();
 
 /* --- 6. Zero-CDN 3D Engine Provided by iso3d.js (mount3DScene) --- */
 
-/* --- 7. Causal Sandbox Solver (Interruptible Chapter Tween + 0ms Manual Drag) --- */
+/* --- 7. Causal Sandbox Solver + Cross-Block Living Resonance (Chart Playhead & Case Sync) --- */
+const sandboxControllers = new Map();
+
+function interpSeriesY(pts, xVal) {
+  if (!pts || !pts.length) return 0;
+  if (xVal <= pts[0][0]) return pts[0][1];
+  if (xVal >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1];
+    const [x1, y1] = pts[i];
+    if (xVal >= x0 && xVal <= x1) {
+      const r = (xVal - x0) / Math.max(1e-6, x1 - x0);
+      return Math.round(y0 + (y1 - y0) * r);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+function syncCrossBlockResonance(sbId, env) {
+  // 1) Slide SVG live playhead on any linked curve chart
+  document.querySelectorAll(`[data-chart-bind="${sbId}"]`).forEach((wrap) => {
+    let meta;
+    try { meta = JSON.parse(wrap.dataset.chartMeta || '{}'); } catch { return; }
+    const bindX = wrap.dataset.chartBindX || 'flow_time';
+    const rawX = env[bindX];
+    if (typeof rawX !== 'number' || !Number.isFinite(rawX)) return;
+    const xClamped = Math.max(meta.xMin, Math.min(meta.xMax, rawX));
+    const plotW = meta.width - meta.padL - meta.padR;
+    const plotH = meta.height - meta.padT - meta.padB;
+    const px = meta.padL + ((xClamped - meta.xMin) / Math.max(1e-6, meta.xMax - meta.xMin)) * plotW;
+
+    const ph = wrap.querySelector('[data-chart-playhead]');
+    if (ph) {
+      ph.style.opacity = '1';
+      const line = ph.querySelector('[data-ph-line]');
+      const bg = ph.querySelector('[data-ph-bg]');
+      const lbl = ph.querySelector('[data-ph-lbl]');
+      const dotsG = ph.querySelector('[data-ph-dots]');
+      line?.setAttribute('x1', px.toFixed(1));
+      line?.setAttribute('x2', px.toFixed(1));
+      const pillW = 76;
+      const pillX = Math.max(meta.padL, Math.min(meta.width - meta.padR - pillW, px - pillW / 2));
+      bg?.setAttribute('x', pillX.toFixed(1));
+      bg?.setAttribute('width', String(pillW));
+      lbl?.setAttribute('x', (pillX + pillW / 2).toFixed(1));
+      if (lbl) lbl.textContent = `当前 ${rawX}${meta.xUnit || ''}`;
+
+      const toneVar = (t) => t === 'ok' ? 'var(--ok)' : t === 'warn' ? 'var(--warn)' : t === 'danger' ? 'var(--danger)' : 'var(--accent)';
+      const summaries = [];
+      if (dotsG) {
+        dotsG.innerHTML = '';
+        const svgNS = 'http://www.w3.org/2000/svg';
+        for (const s of meta.series || []) {
+          const yVal = interpSeriesY(s.points, xClamped);
+          const py = meta.padT + plotH - ((yVal - meta.yMin) / Math.max(1e-6, meta.yMax - meta.yMin)) * plotH;
+          const c = document.createElementNS(svgNS, 'circle');
+          c.setAttribute('cx', px.toFixed(1));
+          c.setAttribute('cy', py.toFixed(1));
+          c.setAttribute('r', '4.4');
+          c.setAttribute('fill', toneVar(s.tone));
+          c.setAttribute('stroke', 'var(--canvas)');
+          c.setAttribute('stroke-width', '1.8');
+          dotsG.appendChild(c);
+          const shortLbl = String(s.label || '').split('（')[0].slice(0, 5);
+          summaries.push(`<span>${shortLbl} <strong>${yVal}${meta.yUnit || ''}</strong></span>`);
+        }
+      }
+      const liveBar = wrap.querySelector('[data-chart-live-bar]');
+      if (liveBar) liveBar.innerHTML = summaries.join('<span class="sky-meta-sep">·</span>');
+    }
+  });
+
+  // 2) Illuminate matching real-world symptom card in linked :::cases block
+  document.querySelectorAll(`[data-cases-target="${sbId}"] .sky-case[data-case-match]`).forEach((card) => {
+    const expr = card.dataset.caseMatch;
+    if (!expr) return;
+    let hit = false;
+    try { hit = Boolean(skyEvalExpr(expr, env)); } catch {}
+    card.classList.toggle('is-resonating', hit);
+  });
+}
+
 document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   let cfg;
   try {
@@ -1093,6 +1217,7 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
     }
 
     state.sandboxSnapshots[cfg.id || 'sandbox'] = env;
+    syncCrossBlockResonance(cfg.id || 'sandbox', env);
   }
 
   function tweenToTargets(targets) {
@@ -1148,6 +1273,29 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   solve();
   const s3 = wrap.querySelector('[data-scene3d-wrap]');
   if (s3) sceneHandle = mount3DScene(s3, () => latestState);
+  sandboxControllers.set(cfg.id || 'sandbox', {
+    wrap,
+    tweenToTargets,
+    pullShot: () => wrap.querySelector('[data-3d-pull]')?.click(),
+  });
+});
+
+// Reverse Resonance: clicking a symptom/defect card dials the sandbox live & pulls a shot!
+document.querySelectorAll('[data-resonate-sb]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const sbId = btn.dataset.resonateSb;
+    const ctrl = sandboxControllers.get(sbId);
+    if (!ctrl) return;
+    const targets = {};
+    for (const pair of (btn.dataset.resonateSet || '').split(',')) {
+      const [k, v] = pair.split('=').map((s) => s.trim());
+      if (k && v !== undefined && Number.isFinite(Number(v))) targets[k] = Number(v);
+    }
+    ctrl.wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    if (Object.keys(targets).length) ctrl.tweenToTargets(targets);
+    setTimeout(() => ctrl.pullShot(), 320);
+    showToast(`已同步到实验台：${btn.textContent}`);
+  });
 });
 
 document.querySelectorAll('[data-standalone-3d]').forEach((wrap) => {
@@ -1172,9 +1320,17 @@ document.querySelectorAll('[data-mock-seg]').forEach((seg) => {
 });
 document.querySelectorAll('[data-mockup-root]').forEach((root) => {
   const fb = root.querySelector('[data-mock-feedback]');
+  const mockId = root.dataset.mockupRoot;
+  const seg = document.querySelector(`[data-mock-seg="${mockId}"]`);
   root.querySelectorAll('[data-mock-action]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (fb) fb.textContent = `已触发：${btn.dataset.mockAction}`;
+      const label = btn.dataset.mockAction || '';
+      if (fb) fb.textContent = `已体验：${label}`;
+      if (btn.dataset.mockGoto !== undefined && seg) {
+        const targetTab = seg.querySelector(`[data-mock-tab="${btn.dataset.mockGoto}"]`);
+        targetTab?.click();
+        showToast(`${label} · 已切换到对应界面态`);
+      }
     });
   });
 });

@@ -133,7 +133,7 @@ export async function withHeadlessChrome(fn) {
       let clip;
       if (fullPage) {
         const metrics = await send('Page.getLayoutMetrics');
-        const h = Math.min(4800, Math.ceil(metrics.contentSize?.height || 900));
+        const h = Math.min(12000, Math.ceil(metrics.contentSize?.height || 900));
         const w = Math.ceil(metrics.contentSize?.width || 1440);
         clip = { x: 0, y: 0, width: w, height: h, scale: 1 };
       }

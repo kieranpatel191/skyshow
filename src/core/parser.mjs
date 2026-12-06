@@ -131,12 +131,13 @@ function parseTopologyBlock(lines, attrs) {
     steps: [],
     diagnosis: [],
     dimensions: [],
+    scenarios: [],
   };
   let section = '';
   for (const line of lines) {
     const t = line.trim();
     if (!t || t.startsWith('#')) continue;
-    if (['nodes:', 'edges:', 'steps:', 'diagnosis:', 'dimensions:'].includes(t)) {
+    if (['nodes:', 'edges:', 'steps:', 'diagnosis:', 'dimensions:', 'scenarios:'].includes(t)) {
       section = t.slice(0, -1);
       continue;
     }
@@ -181,6 +182,15 @@ function parseTopologyBlock(lines, attrs) {
       block.dimensions.push({
         label: obj.label || positional[0] || '',
         key: obj.key === 'true',
+      });
+    } else if (section === 'scenarios') {
+      block.scenarios.push({
+        title: obj.title || positional[0] || '',
+        fault: (obj.fault || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+        active: (obj.active || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+        edges: (obj.edges || obj.edge || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+        note: obj.note || positional[1] || '',
+        tone: obj.tone || 'accent',
       });
     }
   }
@@ -526,6 +536,8 @@ function parseChartBlock(lines, attrs) {
     zoneMin,
     zoneMax,
     zoneLabel: attrs.zoneLabel || '',
+    bindSandbox: attrs.bindSandbox || '',
+    bindX: attrs.bindX || '',
     series: [],
     bars: [],
   };
@@ -570,6 +582,11 @@ function parseCasesBlock(lines, attrs) {
       tone: obj.tone || 'neutral',
       symptom: obj.symptom || obj.detail || positional[1] || '',
       action: obj.action || obj.fix || positional[2] || '',
+      preset: obj.preset || '',
+      presetLabel: obj.presetLabel || '',
+      fixPreset: obj.fixPreset || '',
+      fixLabel: obj.fixLabel || '',
+      match: obj.match || '',
     });
   }
   return {
@@ -577,6 +594,7 @@ function parseCasesBlock(lines, attrs) {
     id: attrs.id || 'cases',
     title: attrs.title || '典型场景对照',
     caption: attrs.caption || '',
+    targetSandbox: attrs.targetSandbox || '',
     items,
   };
 }
@@ -609,7 +627,7 @@ function parseMockupBlock(lines, attrs) {
       });
     } else if (t.startsWith('pin:')) {
       const parts = splitPipeFields(t.slice(4).trim());
-      cur.pins.push({ badge: parts[0] || '1', title: parts[1] || '', detail: parts[2] || '' });
+      cur.pins.push({ badge: parts[0] || '1', title: parts[1] || '', detail: parts[2] || '', jumpRef: parts[3] || '' });
     } else if (t.startsWith('actions:')) {
       cur.actions = t.slice(8).split('|').map((s) => s.trim()).filter(Boolean);
     } else if (t.startsWith('-')) {

@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 
 export const MODES = ['smart', 'explainer', 'topology', 'plan', 'sandbox', 'deck'];
 export const CONCRETE_MODES = ['explainer', 'topology', 'plan', 'sandbox', 'deck'];
-export const REGISTERS = ['auto', 'editorial', 'swiss', 'rams', 'daylight'];
+export const REGISTERS = ['auto', 'editorial', 'swiss', 'rams', 'daylight', 'roastery', 'atelier', 'press'];
+export const CONCRETE_REGISTERS = ['editorial', 'swiss', 'rams', 'daylight', 'roastery', 'atelier', 'press'];
 export const LAYOUTS = ['auto', 'monograph', 'broadsheet', 'cockpit'];
 export const THEMES = ['light', 'dark', 'system'];
 export const RESPOND_MODES = ['bridge_first', 'copy_only'];
@@ -59,6 +60,9 @@ export const REGISTER_META = {
   swiss: { id: 'swiss', name: '瑞士建筑网格', short: '瑞士网格', desc: '高对比 archival 纸白 + 纯正国际克莱因蓝 + 正交建筑制图比例。' },
   rams: { id: 'rams', name: 'Dieter Rams 精密仪器', short: '精密仪器', desc: '哑光石墨质感 + 实体刻度仪表 + 暖琥珀信号色，高密度零疲劳。' },
   daylight: { id: 'daylight', name: 'Apple 纯净原生', short: '纯净原生', desc: '极净浅灰白面 + 0.5px 光学细线 + 克制现代排印，适合日常轻快工具。' },
+  roastery: { id: 'roastery', name: '烘焙工坊 · 暖铜器物', short: '烘焙工坊', desc: '暖羊皮纸底 + 焦糖棕墨 + 烘焙铜点缀，适合咖啡、美食、物理手艺与生活实验。' },
+  atelier: { id: 'atelier', name: '产品工作室 · 静谧黛青', short: '产品室', desc: '温润象牙纸 + 沉静黛青，像和顶尖产品总监面对面过原型与拍板。' },
+  press: { id: 'press', name: '典藏专刊 · 铅印朱红', short: '典藏专刊', desc: '精装书页米白 + 极深铅墨 + 克制朱红印章，适合协议与硬核工程手册。' },
 };
 
 export const LAYOUT_META = {
@@ -310,16 +314,33 @@ export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = nu
   let ledgerRotated = false;
   if (!register) {
     const scoped = cfg.modeRegisters?.[mode];
-    if (scoped && scoped !== 'auto' && ['editorial', 'swiss', 'rams', 'daylight'].includes(scoped)) {
+    if (scoped && scoped !== 'auto' && CONCRETE_REGISTERS.includes(scoped)) {
       register = scoped;
     } else if (cfg.defaultRegister && cfg.defaultRegister !== 'auto') {
       register = cfg.defaultRegister;
     } else {
-      const baseAuto = mode === 'topology' ? 'swiss' : mode === 'deck' ? 'rams' : 'editorial';
+      const baseAuto =
+        mode === 'topology'
+          ? 'swiss'
+          : mode === 'plan'
+          ? 'atelier'
+          : mode === 'sandbox'
+          ? 'roastery'
+          : mode === 'deck'
+          ? 'rams'
+          : 'editorial';
       if (Array.isArray(recentLedger) && recentLedger.length >= 2) {
         const lastTwoSame = recentLedger.slice(0, 2).every((r) => r.register === baseAuto);
         if (lastTwoSame) {
-          const rotMap = { editorial: 'swiss', swiss: 'daylight', rams: 'editorial', daylight: 'editorial' };
+          const rotMap = {
+            editorial: 'swiss',
+            swiss: 'press',
+            rams: 'editorial',
+            daylight: 'atelier',
+            roastery: 'editorial',
+            atelier: 'daylight',
+            press: 'swiss',
+          };
           register = rotMap[baseAuto] || baseAuto;
           ledgerRotated = register !== baseAuto;
         } else {
@@ -330,7 +351,7 @@ export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = nu
       }
     }
   }
-  if (!['editorial', 'swiss', 'rams', 'daylight'].includes(register)) register = 'editorial';
+  if (!CONCRETE_REGISTERS.includes(register)) register = 'editorial';
 
   // Theme resolution (Default Light paper, Rams defaults to matte dark unless overridden)
   let theme = frontmatter.theme && frontmatter.theme !== 'auto' ? frontmatter.theme : null;

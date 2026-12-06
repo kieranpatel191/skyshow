@@ -126,15 +126,22 @@ test('All 6 flagship examples compile offline in <150ms with v1.0 power primitiv
     byFile[f] = res.html;
   }
 
-  // v1.0 feature assertions across flagship works
+  // v1.0 & v1.5 craft + cross-block resonance assertions across flagship works
   assert.ok(byFile['02-payment-architecture.skyshow.md'].includes('sky-node-lid'), 'Payment arch must render cylinder DB shapes');
   assert.ok(byFile['02-payment-architecture.skyshow.md'].includes('sky-dim-rail'), 'Payment arch must render 45-deg dimension rail');
+  assert.ok(byFile['02-payment-architecture.skyshow.md'].includes('data-topo-scenario='), 'Payment arch must render interactive chaos scenario buttons');
+  assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-register="atelier"'), 'Plan must use bespoke atelier register');
   assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-call-jump='), 'Plan must render interactive call-stack jump links');
+  assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-mock-goto="1"'), 'Plan composer must wire live state transition action');
   assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-diff="add"'), 'Plan must render syntax-highlighted diff code lines');
   assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-frame="composer"'), 'Plan must render realistic composer UI mockup');
   assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('sky-pin-badge'), 'Plan mockup must render numbered callout pins');
+  assert.ok(byFile['04-espresso-causal-lab.skyshow.md'].includes('data-register="roastery"'), 'Espresso lab must use bespoke roastery register');
+  assert.ok(byFile['04-espresso-causal-lab.skyshow.md'].includes('data-chart-bind="espresso_lab"'), 'Espresso curve must bind live playhead to sandbox');
+  assert.ok(byFile['04-espresso-causal-lab.skyshow.md'].includes('data-resonate-sb="espresso_lab"'), 'Espresso defect cards must offer reverse resonance buttons');
   assert.ok(byFile['04-espresso-causal-lab.skyshow.md'].includes('data-3d-pull'), 'Espresso lab must include Pull Shot button');
   assert.ok(byFile['04-espresso-causal-lab.skyshow.md'].includes('drawEspressoMachine'), 'Espresso lab must embed 3-tone industrial 3D engine');
+  assert.ok(byFile['06-tcp-protocol-deepdive.skyshow.md'].includes('data-register="press"'), 'TCP sheet must use bespoke press register');
   assert.ok(byFile['06-tcp-protocol-deepdive.skyshow.md'].includes('sky-span-8') && byFile['06-tcp-protocol-deepdive.skyshow.md'].includes('sky-kv'), 'TCP sheet must compile 12-col Bento grid + KV specs');
 });
 

@@ -136,7 +136,7 @@ function buildMainContentHtml(ir, baseDir) {
       .filter(Boolean)
       .join(' ');
     const panelBar = b.panel
-      ? `<div class="sky-panel-bar"><span class="sky-panel-id">${escHtml(b.panel)}</span>${
+      ? `<div class="sky-panel-bar"><span class="sky-panel-label">${escHtml(b.panel)}</span>${
           b.meta ? `<span class="sky-panel-meta">${escHtml(b.meta)}</span>` : ''
         }</div>`
       : '';
@@ -263,9 +263,11 @@ export function compileManuscript(source, options = {}) {
 
   const swatchDefs = [
     { id: 'editorial', label: '东方静奢', bg: '#F7F5F0', accent: '#1E3BA5' },
-    { id: 'swiss', label: '瑞士网格', bg: '#FAFAF8', accent: '#002FA7' },
+    { id: 'roastery', label: '烘焙工坊', bg: '#F7F3EB', accent: '#B5531A' },
+    { id: 'atelier', label: '产品室', bg: '#F6F6F2', accent: '#1A5C61' },
+    { id: 'press', label: '典藏专刊', bg: '#F7F6F1', accent: '#B83025' },
+    { id: 'swiss', label: '瑞士蓝图', bg: '#FAFAF8', accent: '#002FA7' },
     { id: 'rams', label: '精密仪器', bg: '#15181D', accent: '#E08A2E' },
-    { id: 'daylight', label: '纯净原生', bg: '#F5F5F7', accent: '#0066CC' },
   ];
   const swatchHtml = swatchDefs
     .map(

@@ -288,41 +288,36 @@ body {
   background: var(--canvas);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: clamp(14px, 1.8vw, 20px);
+  padding: clamp(16px, 2vw, 24px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025);
   transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-base) var(--ease-out);
 }
 .sky-is-panel .sky-topo-wrap,
-.sky-is-panel .sky-chart-wrap {
+.sky-is-panel .sky-chart-wrap,
+.sky-is-panel .sky-sandbox {
   border: 0;
   border-radius: var(--radius-sm);
-  padding: 6px 0 0;
+  padding: 4px 0 0;
   background: transparent;
 }
 .sky-panel-bar {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 10px;
-  margin-bottom: 12px;
+  gap: 10px;
+  padding-bottom: 9px;
+  margin-bottom: 14px;
   border-bottom: 1px solid var(--line);
-  font-size: 11.5px;
 }
-.sky-panel-id {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-mono);
+.sky-panel-label {
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--accent);
-  background: var(--accent-soft);
-  padding: 2px 8px;
-  border-radius: 3px;
 }
 .sky-panel-meta {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 .sky-sec-head-compact { margin-bottom: 10px; }
@@ -367,12 +362,14 @@ body {
 }
 .sky-sec-head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
+.sky-sec-head > div:first-child { flex: 1; min-width: 200px; }
+.sky-sec-head > .sky-comment-trigger { flex-shrink: 0; margin-top: 2px; }
 .sky-sec-title {
   margin: 0;
   font-family: var(--font-display);
@@ -388,13 +385,12 @@ body {
   max-width: 68ch;
 }
 
-/* --- Conclusion-First Verdict --- */
+/* --- Open-Air Editorial Verdict (Refined Hairline Thesis — Zero Heavy Prison Box) --- */
 .sky-verdict {
-  background: var(--surface);
-  border-left: 3px solid var(--accent);
-  border-radius: 0 var(--radius) var(--radius) 0;
-  padding: clamp(14px, 2vw, 20px) clamp(16px, 2.4vw, 24px);
-  transition: background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+  background: transparent;
+  border-left: 2.5px solid var(--accent);
+  padding: 4px 0 4px clamp(16px, 2.2vw, 22px);
+  transition: border-color var(--dur-base) var(--ease-out);
 }
 .sky-verdict-lead {
   margin: 0;
@@ -549,7 +545,55 @@ body {
   fill: var(--accent-soft);
 }
 .sky-node.is-active .sky-node-lid { stroke: var(--accent); fill: var(--accent-soft); }
+.sky-node.is-fault .sky-node-box {
+  stroke: var(--danger);
+  stroke-width: 2.2;
+  stroke-dasharray: 5 3;
+  fill: var(--danger-soft);
+}
+.sky-node.is-fault .sky-node-lid { stroke: var(--danger); fill: var(--danger-soft); }
 .sky-node.is-dim { opacity: 0.24; }
+.sky-topo-scenarios {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.sky-scen-label {
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: 4px;
+  font-weight: 500;
+}
+.sky-scen-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 11px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-micro) var(--ease-press);
+}
+.sky-scen-btn:hover { border-color: var(--line-strong); color: var(--ink); }
+.sky-scen-btn:active { transform: scale(0.97); }
+.sky-scen-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.sky-scen-btn[data-tone="danger"][aria-pressed="true"],
+.sky-scen-btn[data-tone="warn"][aria-pressed="true"] {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
 .sky-flow-dot {
   fill: var(--accent);
   pointer-events: none;
@@ -652,12 +696,14 @@ body {
 .sky-diag {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   font-size: 13px;
   padding: 6px 10px;
   border-left: 2px solid var(--muted);
   background: var(--surface);
 }
+.sky-diag strong { flex-shrink: 0; white-space: nowrap; }
 .sky-diag[data-level="warn"] { border-left-color: var(--warn); }
 .sky-diag[data-level="danger"] { border-left-color: var(--danger); }
 .sky-diag[data-level="ok"] { border-left-color: var(--ok); }
@@ -1108,7 +1154,52 @@ body {
 .sky-slider-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 13.5px; }
 .sky-slider-val { font-family: var(--font-mono); font-weight: 600; color: var(--ink); min-width: 56px; text-align: right; }
 .sky-slider-note { font-size: 12px; color: var(--muted); }
-.sky-range { width: 100%; accent-color: var(--accent); cursor: pointer; height: 22px; }
+.sky-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+.sky-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-strong);
+}
+.sky-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--canvas);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  transition: transform var(--dur-micro) var(--ease-spring), box-shadow var(--dur-micro) ease;
+}
+.sky-range:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+.sky-range:active::-webkit-slider-thumb {
+  transform: scale(1.04);
+  background: var(--accent);
+}
+.sky-range::-moz-range-track {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--surface-strong);
+}
+.sky-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--canvas);
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
 .sky-readouts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -1229,6 +1320,18 @@ body {
 .sky-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .sky-legend-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
 .sky-chart-svg { display: block; width: 100%; height: auto; }
+.sky-chart-live-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface);
+  padding: 3px 10px;
+  border-radius: 99px;
+}
+.sky-chart-live-bar strong { font-family: var(--font-mono); color: var(--ink); font-weight: 600; }
+.sky-chart-playhead { transition: opacity var(--dur-fast) ease; }
 .sky-bars-wrap { display: grid; gap: 13px; }
 .sky-bar-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13.5px; margin-bottom: 5px; }
 .sky-bar-label { font-weight: 500; color: var(--ink); }
@@ -1266,13 +1369,19 @@ body {
 }
 .sky-case {
   padding: 15px 16px;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-top: 2.5px solid var(--line-strong);
+  background: var(--bg);
+  border: 1px solid transparent;
+  border-top: 2px solid var(--line-strong);
   border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring), box-shadow var(--dur-fast) ease;
+}
+.sky-case.is-resonating {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
 }
 .sky-case[data-tone="ok"] { border-top-color: var(--ok); }
 .sky-case[data-tone="warn"] { border-top-color: var(--warn); }
@@ -1283,6 +1392,47 @@ body {
 .sky-case-metric { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); background: var(--surface); padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
 .sky-case-body { font-size: 13.5px; color: var(--ink-soft); line-height: 1.58; }
 .sky-case-action { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--accent); font-weight: 500; }
+.sky-case-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+.sky-resonate-btn {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-micro) var(--ease-press);
+}
+.sky-resonate-btn:hover { border-color: var(--accent); color: var(--accent); }
+.sky-resonate-btn:active { transform: scale(0.97); }
+.sky-resonate-btn.is-fix {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+.sky-resonate-btn.is-fix:hover { background: var(--accent); color: var(--accent-ink); }
+.sky-pin-jump {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 4px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sky-pin-jump:hover { opacity: 0.78; }
 
 .sky-mock-device {
   background: var(--canvas);

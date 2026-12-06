@@ -188,47 +188,63 @@ async function main() {
         return { ok: true, head, bytes: buf.byteLength, pptxOk: pRes.ok && pBytes[0] === 0x50 && pBytes[1] === 0x4b, pptxBytes: pBuf.byteLength };
       })()`);
 
-      // Verify 3-state Plan Tree depth pill + Call-Stack Jump + Diff Code + Composer Mockup tabs
+      // Verify 3-state Plan Tree depth pill + Call-Stack Jump + Diff Code + Composer Live Goto & Pin Jump
       await navigate(`${studio.url}/works/03-feature-decision-plan.html`);
       const planPill = await evalJs(`(() => {
         const root = document.querySelector('[data-plan-root]');
         document.querySelector('[data-plan-depth="overview"]')?.click();
         const ovCollapsed = root.querySelectorAll('.sky-claim[data-depth="1"].is-collapsed').length;
-        // Test call-stack jump auto-expanding collapsed claim!
+        // Click composer main CTA -> genuinely transitions to Scheduled Queue (pane 1)!
+        document.querySelector('[data-mock-goto="1"]')?.click();
+        const mockGotoWorked = document.querySelector('[data-mock-pane="1"]')?.classList.contains('is-active');
+        // Click call-stack jump -> auto-expands collapsed diff claim!
         const jumpBtn = document.querySelector('[data-call-jump="server/scheduled/worker.ts:41"]');
         jumpBtn?.click();
         const jumpedTarget = document.querySelector('[data-claim-at="server/scheduled/worker.ts:41"]');
         const jumpExpanded = Boolean(jumpedTarget && !jumpedTarget.classList.contains('is-collapsed'));
         document.querySelector('[data-plan-depth="all"]')?.click();
         const allCollapsed = root.querySelectorAll('.sky-claim.is-collapsed').length;
-        document.querySelector('[data-mock-tab="1"]')?.click();
-        const mockPaneActive = document.querySelector('[data-mock-pane="1"]')?.classList.contains('is-active');
         const diffLines = document.querySelectorAll('.sky-code-line[data-diff="add"]').length;
-        return { ovCollapsed, allCollapsed, mockPaneActive, jumpExpanded, diffLines };
+        return { ovCollapsed, allCollapsed, mockPaneActive: mockGotoWorked, jumpExpanded, diffLines };
       })()`);
 
-      // Verify v1.0 TCP 12-col Bento side-by-side layout & Payment A->B Route Probe
+      // Verify v1.5 TCP 12-col Bento side-by-side + Packet-Loss Scenario + A->B Route Probe
       await navigate(`${studio.url}/works/06-tcp-protocol-deepdive.html`);
       const bentoCheck = await evalJs(`(() => {
         const secA = document.querySelector('#sec_tcp_handshake')?.getBoundingClientRect();
         const secB = document.querySelector('#sec_why_three')?.getBoundingClientRect();
         const sideBySide = Boolean(secA && secB && Math.abs(secA.top - secB.top) < 24 && secB.left >= secA.right - 2);
+        // Click packet-loss scenario on 3-way handshake
+        const hsWrap = document.querySelector('[data-topology="tcp_handshake"]');
+        hsWrap?.querySelector('[data-topo-scenario="1"]')?.click();
+        const scenarioFaulted = Boolean(hsWrap?.querySelector('.sky-node.is-fault'));
         // Test A->B Route Probe on TCP state-machine
         const fsmWrap = document.querySelector('[data-topology="tcp_fsm"]');
         fsmWrap?.querySelector('[data-topo-probe]')?.click();
         fsmWrap?.querySelector('[data-node-id="closed"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         fsmWrap?.querySelector('[data-node-id="time_wait"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         const probeText = fsmWrap?.querySelector('[data-topo-inspector]')?.textContent || '';
-        return { sideBySide, probeOk: probeText.includes('最短路径') && probeText.includes('TIME_WAIT') };
+        return { sideBySide, scenarioFaulted, probeOk: probeText.includes('最短路径') && probeText.includes('TIME_WAIT') };
       })()`);
 
-      // Verify Espresso Pull Shot button + industrial canvas rendering
+      // Verify Espresso Cross-Block Living Resonance (Curve Playhead + Reverse Symptom Card -> Machine!)
       await navigate(`${studio.url}/works/04-espresso-causal-lab.html`);
       const espressoV1 = await evalJs(`(async () => {
         const pullBtn = document.querySelector('[data-3d-pull]');
-        pullBtn?.click();
-        await new Promise(r => setTimeout(r, 150));
-        return { hasPullBtn: Boolean(pullBtn), canvasOk: document.querySelector('[data-scene3d-canvas]')?.width > 400 };
+        const phBefore = document.querySelector('[data-ph-lbl]')?.textContent || '';
+        // Click "复现酸水" on defect card -> dials machine to sour shot & shifts SVG curve playhead!
+        document.querySelector('[data-resonate-sb="espresso_lab"]')?.click();
+        await new Promise(r => setTimeout(r, 420));
+        const phAfter = document.querySelector('[data-ph-lbl]')?.textContent || '';
+        const resonatingCount = document.querySelectorAll('.sky-case.is-resonating').length;
+        const liveBarText = document.querySelector('[data-chart-live-bar]')?.textContent || '';
+        return {
+          hasPullBtn: Boolean(pullBtn),
+          canvasOk: document.querySelector('[data-scene3d-canvas]')?.width > 400,
+          playheadSynced: phBefore.includes('当前') && phAfter !== phBefore,
+          resonatingCount,
+          liveBarOk: liveBarText.includes('%'),
+        };
       })()`);
 
       // Emulate OS prefers-reduced-motion: reduce and verify CSS transition collapses cleanly
@@ -289,9 +305,13 @@ async function main() {
     assert.ok(studioCheck.planPill.diffLines >= 5, 'Plan tree must render syntax-highlighted diff lines');
     assert.ok(studioCheck.planPill.ovCollapsed >= 1 && studioCheck.planPill.allCollapsed === 0, '3-state plan pill must control overview/all cleanly');
     assert.equal(studioCheck.bentoCheck.sideBySide, true, 'TCP 12-col Bento panels A (span=8) and B (span=4) must align side-by-side on desktop');
+    assert.equal(studioCheck.bentoCheck.scenarioFaulted, true, 'TCP packet-loss scenario button must mark faulted node');
     assert.equal(studioCheck.bentoCheck.probeOk, true, 'A->B Route Probe must trace shortest path on TCP state machine');
     assert.equal(studioCheck.espressoV1.hasPullBtn, true, 'Espresso lab must expose interactive Pull Shot button');
     assert.equal(studioCheck.espressoV1.canvasOk, true, 'Espresso 3D canvas must render at retina resolution');
+    assert.equal(studioCheck.espressoV1.playheadSynced, true, 'Dragging/resonating Espresso sandbox must move live SVG playhead on 0-45s curve');
+    assert.ok(studioCheck.espressoV1.resonatingCount >= 1, 'Matching real-world symptom card must resonate live');
+    assert.equal(studioCheck.espressoV1.liveBarOk, true, 'Curve live flavor composition readout must display percentages');
     assert.equal(studioCheck.reducedMotionOk, true, 'prefers-reduced-motion: reduce must collapse transitions');
     assert.equal(studioCheck.sentStats.added, 1);
     assert.equal(studioCheck.sentStats.removed, 0);

@@ -8,11 +8,11 @@ import { escHtml, renderInlineMd } from './blocks.mjs';
 
 function renderCurveChart(block) {
   const width = 760;
-  const height = 282;
+  const height = 294;
   const padL = 48;
   const padR = 24;
   const padT = 40;
-  const padB = 42;
+  const padB = 54;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -41,7 +41,7 @@ function renderCurveChart(block) {
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => {
     const val = Math.round(xMin + (xMax - xMin) * r);
     const x = sx(val);
-    return `<text x="${x.toFixed(1)}" y="${height - 14}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.xUnit || '')}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.xUnit || '')}</text>`;
   });
 
   // Optional shaded golden target zone on X axis (label cleanly placed ABOVE top 100% gridline!)
@@ -88,14 +88,32 @@ function renderCurveChart(block) {
     )
     .join('');
 
-  return `<div class="sky-chart-wrap">
-    ${legend ? `<div class="sky-chart-legend">${legend}</div>` : ''}
+  const bindAttrs = block.bindSandbox
+    ? ` data-chart-bind="${escHtml(block.bindSandbox)}" data-chart-bind-x="${escHtml(block.bindX || 'flow_time')}" data-chart-meta="${escHtml(
+        JSON.stringify({ xMin, xMax, yMin, yMax, padL, padR, padT, padB, width, height, xUnit: block.xUnit || '', yUnit: block.yUnit || '', series })
+      )}"`
+    : '';
+  const playheadSvg = block.bindSandbox
+    ? `<g class="sky-chart-playhead" data-chart-playhead style="opacity:0;">
+        <line data-ph-line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="3 2"/>
+        <g data-ph-dots></g>
+        <rect data-ph-bg x="${padL}" y="${padT + plotH + 4}" width="76" height="19" rx="4" fill="var(--accent)"/>
+        <text data-ph-lbl x="${padL + 38}" y="${padT + plotH + 17}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--accent-ink)"></text>
+      </g>`
+    : '';
+
+  return `<div class="sky-chart-wrap"${bindAttrs}>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+      ${legend ? `<div class="sky-chart-legend" style="margin-bottom:0;">${legend}</div>` : '<span></span>'}
+      ${block.bindSandbox ? '<div class="sky-chart-live-bar" data-chart-live-bar></div>' : ''}
+    </div>
     <svg class="sky-chart-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escHtml(block.title || '趋势曲线图')}">
       ${zoneSvg}
       ${gridLines.join('\n')}
       <line x1="${padL}" y1="${padT + plotH}" x2="${width - padR}" y2="${padT + plotH}" stroke="var(--line-strong)" stroke-width="1"/>
       ${xTicks.join('\n')}
       ${seriesSvg}
+      ${playheadSvg}
     </svg>
   </div>`;
 }
@@ -161,17 +179,26 @@ export function renderChart(block) {
 }
 
 export function renderCases(block) {
+  const targetSb = block.targetSandbox || '';
   const cards = (block.items || [])
-    .map(
-      (c) => `<article class="sky-case" data-tone="${escHtml(c.tone || 'neutral')}">
+    .map((c) => {
+      const hasRes = Boolean(targetSb && (c.preset || c.fixPreset));
+      const resBtns = hasRes
+        ? `<div class="sky-case-btns">
+            ${c.preset ? `<button type="button" class="sky-resonate-btn" data-resonate-sb="${escHtml(targetSb)}" data-resonate-set="${escHtml(c.preset)}">${escHtml(c.presetLabel || '在实验台复现')}</button>` : ''}
+            ${c.fixPreset ? `<button type="button" class="sky-resonate-btn is-fix" data-resonate-sb="${escHtml(targetSb)}" data-resonate-set="${escHtml(c.fixPreset)}">${escHtml(c.fixLabel || '一键调回平衡')}</button>` : ''}
+          </div>`
+        : '';
+      return `<article class="sky-case" data-tone="${escHtml(c.tone || 'neutral')}"${c.match ? ` data-case-match="${escHtml(c.match)}"` : ''}>
       <div class="sky-case-head">
         <span class="sky-case-title">${escHtml(c.title)}</span>
         ${c.metric ? `<span class="sky-case-metric">${escHtml(c.metric)}</span>` : ''}
       </div>
       ${c.symptom ? `<div class="sky-case-body">${renderInlineMd(c.symptom)}</div>` : ''}
       ${c.action ? `<div class="sky-case-action">${renderInlineMd(c.action)}</div>` : ''}
-    </article>`
-    )
+      ${resBtns}
+    </article>`;
+    })
     .join('');
   return `<div class="sky-sec-head">
       <div>
@@ -180,7 +207,7 @@ export function renderCases(block) {
       </div>
       <button type="button" class="sky-comment-trigger" data-comment-target="${escHtml(block.title || block.id)}">批注</button>
     </div>
-    <div class="sky-cases-grid">${cards}</div>`;
+    <div class="sky-cases-grid"${targetSb ? ` data-cases-target="${escHtml(targetSb)}"` : ''}>${cards}</div>`;
 }
 
 export function renderMockup(block) {
@@ -226,10 +253,11 @@ export function renderMockup(block) {
           </div>`
         : '';
       const actionsHtml = (s.actions || [])
-        .map(
-          (a, ai) =>
-            `<button type="button" class="sky-btn${ai === 0 ? ' sky-btn-primary' : ''}" data-mock-action="${escHtml(a)}">${escHtml(a)}${ai === 0 && (s.menu?.length ? pin2 : pin1) ? ` ${s.menu?.length ? pin2 : pin1}` : ''}</button>`
-        )
+        .map((rawAct, ai) => {
+          const [label, gotoIdx] = rawAct.split('->').map((x) => x.trim());
+          const gotoAttr = gotoIdx !== undefined && gotoIdx !== '' ? ` data-mock-goto="${escHtml(gotoIdx)}"` : '';
+          return `<button type="button" class="sky-btn${ai === 0 ? ' sky-btn-primary' : ''}" data-mock-action="${escHtml(label)}"${gotoAttr}>${escHtml(label)}${ai === 0 && (s.menu?.length ? pin2 : pin1) ? ` ${s.menu?.length ? pin2 : pin1}` : ''}</button>`;
+        })
         .join('');
       const pinsHtml = (s.pins || []).length
         ? `<div class="sky-pin-list">
@@ -237,7 +265,7 @@ export function renderMockup(block) {
               .map(
                 (p) => `<div class="sky-pin-item">
                 <span class="sky-pin-badge">${escHtml(p.badge)}</span>
-                <div><strong>${escHtml(p.title)}</strong>${p.detail ? `<span> — ${renderInlineMd(p.detail)}</span>` : ''}</div>
+                <div style="flex:1;"><strong>${escHtml(p.title)}</strong>${p.detail ? `<span> — ${renderInlineMd(p.detail)}</span>` : ''}${p.jumpRef ? ` <button type="button" class="sky-pin-jump" data-call-jump="${escHtml(p.jumpRef)}">看背后代码 →</button>` : ''}</div>
               </div>`
               )
               .join('')}

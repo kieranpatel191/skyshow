@@ -422,12 +422,26 @@ export function renderTopology(block) {
       </div>`
     : '';
 
+  const scenarios = block.scenarios || [];
+  const scenarioBar = scenarios.length
+    ? `<div class="sky-topo-scenarios" role="group" aria-label="情景推演">
+        <span class="sky-scen-label">试试如果</span>
+        ${scenarios
+          .map(
+            (sc, idx) =>
+              `<button type="button" class="sky-scen-btn" data-topo-scenario="${idx}" data-tone="${escHtml(sc.tone || 'accent')}" aria-pressed="false">${escHtml(sc.title)}</button>`
+          )
+          .join('')}
+      </div>`
+    : '';
+
   const payload = escHtml(
     JSON.stringify({
       id: block.id,
       nodes: block.nodes || [],
       edges: block.edges || [],
       steps,
+      scenarios,
     })
   );
 
@@ -439,6 +453,7 @@ export function renderTopology(block) {
       <button type="button" class="sky-comment-trigger" data-comment-target="${escHtml(block.title || block.id)}">批注此图</button>
     </div>
     <div class="sky-topo-wrap" data-topology="${escHtml(block.id)}" data-topo-json="${payload}">
+      ${scenarioBar}
       <div class="sky-topo-stage" data-topo-stage>
         <div class="sky-topo-camera" data-topo-camera>
           <svg class="sky-topo-svg" viewBox="0 0 ${width} ${height + dimExtraH}" width="${width}" height="${height + dimExtraH}" role="img" aria-label="${escHtml(block.title || '结构图')}">
