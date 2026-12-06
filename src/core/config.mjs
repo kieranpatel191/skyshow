@@ -1,0 +1,346 @@
+/**
+ * SkyShow Single-Truth User Preference & Registry Store.
+ * Enforces Zero-Data-Loss Migration Invariance + Atomic Writes.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export const MODES = ['smart', 'explainer', 'topology', 'plan', 'sandbox', 'deck'];
+export const CONCRETE_MODES = ['explainer', 'topology', 'plan', 'sandbox', 'deck'];
+export const REGISTERS = ['auto', 'editorial', 'swiss', 'rams', 'daylight'];
+export const THEMES = ['light', 'dark', 'system'];
+export const RESPOND_MODES = ['bridge_first', 'copy_only'];
+
+export const MODE_META = {
+  smart: {
+    id: 'smart',
+    name: '智能匹配（优先学习你的习惯）',
+    short: '智能优先',
+    desc: '根据内容特征自动择优，同时向你最常用、已钉选的工作方式加权倾斜。',
+  },
+  explainer: {
+    id: 'explainer',
+    name: '一页结论讲解',
+    short: '结论讲解',
+    desc: '首屏直出结论与核心图示，把复杂想法压缩为一页博物馆级图文解读。',
+  },
+  topology: {
+    id: 'topology',
+    name: '架构与流程单步回放',
+    short: '拓扑回放',
+    desc: '10 类交互拓扑图 + 节点可达高亮 + 故障/链路单步回放 + 架构诊断。',
+  },
+  plan: {
+    id: 'plan',
+    name: '决策方案树与双向回传',
+    short: '方案决策树',
+    desc: '按 为什么→做什么→怎么跑→在哪 逐层展开，在页面内选方案、批注并一键回传 AI。',
+  },
+  sandbox: {
+    id: 'sandbox',
+    name: '因果互动实验沙盒（2D / 3D）',
+    short: '因果沙盒',
+    desc: '先分章看懂错法与正解，再亲手拧旋钮调参，实时观察公式推演与 3D 剖面变化。',
+  },
+  deck: {
+    id: 'deck',
+    name: '横屏演示幻灯片',
+    short: '演示模式',
+    desc: '同一份源稿一键以 16:9 精致幻灯片开讲，支持键盘翻页与随时切回阅读长页。',
+  },
+};
+
+export const REGISTER_META = {
+  auto: { id: 'auto', name: '自动按题材切换（推荐）', desc: '思想/方案用东方静奢，工程架构用瑞士网格，仪器诊断用 Rams 哑光。' },
+  editorial: { id: 'editorial', name: '东方静奢编辑', desc: '温润宣纸底色 + 精致中文衬线与瑞士留白，克莱因蓝/朱砂微点缀。' },
+  swiss: { id: 'swiss', name: '瑞士建筑网格', desc: '高对比 archival 纸白 + 纯正国际克莱因蓝 + 正交建筑制图比例。' },
+  rams: { id: 'rams', name: 'Dieter Rams 精密仪器', desc: '哑光石墨质感 + 实体刻度仪表 + 暖琥珀信号色，高密度零疲劳。' },
+  daylight: { id: 'daylight', name: 'Apple 纯净原生', desc: '极净浅灰白面 + 0.5px 光学细线 + 克制现代排印，适合日常轻快工具。' },
+};
+
+export const DEFAULT_CONFIG = {
+  schemaVersion: 1,
+  preferredMode: 'smart',
+  favoriteMode: 'explainer',
+  modePriority: ['explainer', 'topology', 'plan', 'sandbox', 'deck'],
+  enabledCapabilities: {
+    explainer: true,
+    topology: true,
+    plan: true,
+    sandbox: true,
+    scene3d: true,
+    deck: true,
+    respond: true,
+  },
+  defaultRegister: 'auto',
+  defaultTheme: 'light',
+  respondMode: 'bridge_first',
+  autoOpenBrowser: true,
+  autoLearnPriority: true,
+  modeUsage: {
+    explainer: 0,
+    topology: 0,
+    plan: 0,
+    sandbox: 0,
+    deck: 0,
+  },
+  updatedAt: null,
+};
+
+export function getHomeDir() {
+  return process.env.SKYSHOW_HOME
+    ? path.resolve(process.env.SKYSHOW_HOME)
+    : path.join(os.homedir(), '.skyshow');
+}
+
+export function ensureHomeDir() {
+  const dir = getHomeDir();
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(dir, 'works'), { recursive: true });
+  return dir;
+}
+
+export function atomicWriteJson(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+  const payload = JSON.stringify(data, null, 2) + '\n';
+  fs.writeFileSync(tmp, payload, 'utf8');
+  fs.renameSync(tmp, filePath);
+}
+
+/**
+ * Migrate any older/partial config without ever dropping unknown custom user fields.
+ */
+export function migrateConfig(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const merged = {
+    ...src,
+    ...DEFAULT_CONFIG,
+    ...src,
+    schemaVersion: 1,
+    enabledCapabilities: {
+      ...DEFAULT_CONFIG.enabledCapabilities,
+      ...(src.enabledCapabilities && typeof src.enabledCapabilities === 'object' ? src.enabledCapabilities : {}),
+    },
+    modeUsage: {
+      ...DEFAULT_CONFIG.modeUsage,
+      ...(src.modeUsage && typeof src.modeUsage === 'object' ? src.modeUsage : {}),
+    },
+  };
+
+  if (!MODES.includes(merged.preferredMode)) merged.preferredMode = 'smart';
+  if (!CONCRETE_MODES.includes(merged.favoriteMode)) merged.favoriteMode = 'explainer';
+  if (!REGISTERS.includes(merged.defaultRegister)) merged.defaultRegister = 'auto';
+  if (!THEMES.includes(merged.defaultTheme)) merged.defaultTheme = 'light';
+  if (!RESPOND_MODES.includes(merged.respondMode)) merged.respondMode = 'bridge_first';
+
+  // Ensure modePriority contains all concrete modes cleanly without duplicates
+  const seen = new Set();
+  const cleanPrio = [];
+  for (const m of Array.isArray(src.modePriority) ? src.modePriority : DEFAULT_CONFIG.modePriority) {
+    if (CONCRETE_MODES.includes(m) && !seen.has(m)) {
+      seen.add(m);
+      cleanPrio.push(m);
+    }
+  }
+  for (const m of CONCRETE_MODES) {
+    if (!seen.has(m)) cleanPrio.push(m);
+  }
+  merged.modePriority = cleanPrio;
+  return merged;
+}
+
+export function loadConfig() {
+  const dir = ensureHomeDir();
+  const cfgPath = path.join(dir, 'config.json');
+  if (!fs.existsSync(cfgPath)) {
+    const initial = { ...DEFAULT_CONFIG, updatedAt: new Date().toISOString() };
+    atomicWriteJson(cfgPath, initial);
+    return initial;
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    return migrateConfig(raw);
+  } catch {
+    // Preserve corrupted file as backup before resetting (Zero-Data-Loss invariant)
+    const backup = `${cfgPath}.corrupt.${Date.now()}.bak`;
+    try { fs.copyFileSync(cfgPath, backup); } catch {}
+    const fresh = { ...DEFAULT_CONFIG, updatedAt: new Date().toISOString() };
+    atomicWriteJson(cfgPath, fresh);
+    return fresh;
+  }
+}
+
+export function saveConfig(patch) {
+  const current = loadConfig();
+  const next = migrateConfig({
+    ...current,
+    ...patch,
+    enabledCapabilities: {
+      ...current.enabledCapabilities,
+      ...(patch?.enabledCapabilities || {}),
+    },
+    modeUsage: {
+      ...current.modeUsage,
+      ...(patch?.modeUsage || {}),
+    },
+    updatedAt: new Date().toISOString(),
+  });
+  // If user picked a concrete preferredMode, also promote it to favoriteMode & top of priority
+  if (patch?.preferredMode && CONCRETE_MODES.includes(patch.preferredMode)) {
+    next.favoriteMode = patch.preferredMode;
+    next.modePriority = [
+      patch.preferredMode,
+      ...next.modePriority.filter((m) => m !== patch.preferredMode),
+    ];
+  }
+  const cfgPath = path.join(ensureHomeDir(), 'config.json');
+  atomicWriteJson(cfgPath, next);
+  return next;
+}
+
+export function recordModeUsage(mode) {
+  if (!CONCRETE_MODES.includes(mode)) return loadConfig();
+  const cfg = loadConfig();
+  if (!cfg.autoLearnPriority) return cfg;
+  const nextUsage = { ...cfg.modeUsage, [mode]: (cfg.modeUsage[mode] || 0) + 1 };
+  // Re-rank learned favorite only if preferredMode is 'smart' and usage leads clearly
+  let favoriteMode = cfg.favoriteMode;
+  if (cfg.preferredMode === 'smart') {
+    const ranked = [...CONCRETE_MODES].sort((a, b) => (nextUsage[b] || 0) - (nextUsage[a] || 0));
+    if ((nextUsage[ranked[0]] || 0) >= 2) {
+      favoriteMode = ranked[0];
+    }
+  }
+  return saveConfig({ modeUsage: nextUsage, favoriteMode });
+}
+
+/**
+ * Resolve effective mode, register, and theme combining:
+ * 1) Explicit document frontmatter (unless 'auto')
+ * 2) User's pinned/preferred workflow in ~/.skyshow/config.json
+ * 3) Document content signals (which blocks actually appear)
+ * 4) Learned usage preference
+ */
+export function resolveEffectiveStyle(frontmatter = {}, blocks = [], config = null) {
+  const cfg = config || loadConfig();
+  const enabled = cfg.enabledCapabilities || DEFAULT_CONFIG.enabledCapabilities;
+
+  const hasPlan = blocks.some((b) => b.type === 'plan');
+  const hasSandbox = blocks.some((b) => b.type === 'sandbox' || b.type === 'scene3d');
+  const hasTopology = blocks.some((b) => b.type === 'topology');
+  const explicitMode = frontmatter.mode && frontmatter.mode !== 'auto' ? frontmatter.mode : null;
+
+  let mode = explicitMode;
+  let modeReason = explicitMode ? '源稿显式指定模式' : '';
+
+  if (!mode) {
+    if (cfg.preferredMode !== 'smart' && enabled[cfg.preferredMode] !== false) {
+      mode = cfg.preferredMode;
+      modeReason = `遵循用户首选工作方式「${MODE_META[mode]?.short || mode}」`;
+    } else {
+      // Smart mode: honor document content + user's favoriteMode tie-breaker
+      const candidates = [];
+      if (hasSandbox && enabled.sandbox) candidates.push('sandbox');
+      if (hasPlan && enabled.plan) candidates.push('plan');
+      if (hasTopology && enabled.topology) candidates.push('topology');
+      if (candidates.length === 0) candidates.push('explainer');
+
+      if (candidates.includes(cfg.favoriteMode)) {
+        mode = cfg.favoriteMode;
+        modeReason = `智能匹配且命中你的偏好模式「${MODE_META[mode]?.short}」`;
+      } else {
+        // Rank candidates by user's modePriority order
+        candidates.sort((a, b) => cfg.modePriority.indexOf(a) - cfg.modePriority.indexOf(b));
+        mode = candidates[0];
+        modeReason = `按内容结构与你的优先级自动选择「${MODE_META[mode]?.short}」`;
+      }
+    }
+  }
+
+  // Register resolution (Dual-Flagship Default: Editorial Serene × Swiss Architectural, Rams for Instrument/Sandbox)
+  let register = frontmatter.register && frontmatter.register !== 'auto' ? frontmatter.register : null;
+  if (!register) {
+    if (cfg.defaultRegister && cfg.defaultRegister !== 'auto') {
+      register = cfg.defaultRegister;
+    } else if (mode === 'topology') {
+      register = 'swiss';
+    } else if (mode === 'sandbox') {
+      register = 'editorial';
+    } else {
+      register = 'editorial';
+    }
+  }
+  if (!['editorial', 'swiss', 'rams', 'daylight'].includes(register)) register = 'editorial';
+
+  // Theme resolution (Default Light paper, Rams defaults to matte dark unless overridden)
+  let theme = frontmatter.theme && frontmatter.theme !== 'auto' ? frontmatter.theme : null;
+  if (!theme) {
+    if (cfg.defaultTheme === 'dark') theme = 'dark';
+    else if (cfg.defaultTheme === 'light') theme = 'light';
+    else theme = register === 'rams' ? 'dark' : 'light';
+  }
+  if (!['light', 'dark'].includes(theme)) theme = 'light';
+
+  return {
+    mode,
+    modeReason,
+    register,
+    theme,
+    initialView: mode === 'deck' ? 'deck' : 'read',
+    respondMode: cfg.respondMode || 'bridge_first',
+    enabledCapabilities: enabled,
+  };
+}
+
+// --- Works Library & Feedback Queue (Single Truth for Studio & MCP) ---
+
+export function listWorks() {
+  const file = path.join(ensureHomeDir(), 'works.json');
+  if (!fs.existsSync(file)) return [];
+  try {
+    const arr = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+export function registerWork(entry) {
+  const file = path.join(ensureHomeDir(), 'works.json');
+  const list = listWorks().filter((w) => w.id !== entry.id);
+  const record = {
+    ...entry,
+    updatedAt: new Date().toISOString(),
+  };
+  list.unshift(record);
+  atomicWriteJson(file, list.slice(0, 200));
+  return record;
+}
+
+export function listFeedback(workId = null) {
+  const file = path.join(ensureHomeDir(), 'feedback.json');
+  if (!fs.existsSync(file)) return [];
+  try {
+    const arr = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const list = Array.isArray(arr) ? arr : [];
+    return workId ? list.filter((f) => f.workId === workId) : list;
+  } catch {
+    return [];
+  }
+}
+
+export function appendFeedback(payload) {
+  const file = path.join(ensureHomeDir(), 'feedback.json');
+  const list = listFeedback();
+  const record = {
+    id: `fb_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    receivedAt: new Date().toISOString(),
+    ...payload,
+  };
+  list.unshift(record);
+  atomicWriteJson(file, list.slice(0, 300));
+  return record;
+}

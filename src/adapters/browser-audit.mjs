@@ -1,0 +1,288 @@
+/**
+ * Zero-Dependency Native Chrome CDP Browser Audit & Screenshot Sensor (L3 Evidence).
+ * Drives system Google Chrome via Node 22 built-in WebSocket + DevTools Protocol.
+ * Gracefully degrades when Chrome is unavailable (never breaks core compilation).
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+
+const CHROME_CANDIDATES = [
+  process.env.SKYSHOW_CHROME,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter(Boolean);
+
+export function findChromeBinary() {
+  for (const p of CHROME_CANDIDATES) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+export async function withHeadlessChrome(fn) {
+  const bin = findChromeBinary();
+  if (!bin) {
+    return { available: false, reason: '未在本机检测到 Chrome/Chromium 可执行文件，已安全跳过无头浏览器探针。' };
+  }
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skyshow-cdp-'));
+  const proc = spawn(
+    bin,
+    [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-sandbox',
+      '--disable-extensions',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${userDataDir}`,
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+
+  let wsUrl = null;
+  let stderrBuf = '';
+  try {
+    wsUrl = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error(`Chrome CDP startup timeout: ${stderrBuf.slice(-300)}`)), 10000);
+      proc.stderr.on('data', (chunk) => {
+        stderrBuf += chunk.toString('utf8');
+        const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+        if (m) {
+          clearTimeout(timeout);
+          resolve(m[1]);
+        }
+      });
+      proc.on('exit', (code) => {
+        clearTimeout(timeout);
+        reject(new Error(`Chrome exited early (${code}): ${stderrBuf.slice(-200)}`));
+      });
+    });
+
+    const httpBase = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*$/, '');
+    const listRes = await fetch(`${httpBase}/json/list`);
+    const targets = await listRes.json();
+    const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
+    if (!pageTarget?.webSocketDebuggerUrl) {
+      throw new Error('No debuggable Chrome page target found');
+    }
+
+    const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+
+    let seq = 1;
+    const pending = new Map();
+    const events = [];
+
+    ws.addEventListener('message', (evt) => {
+      const msg = JSON.parse(String(evt.data));
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      } else if (msg.method) {
+        events.push(msg);
+      }
+    });
+
+    const send = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = seq++;
+        pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+
+    const evalJs = async (expression) => {
+      const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) {
+        throw new Error(r.exceptionDetails.text || JSON.stringify(r.exceptionDetails));
+      }
+      return r.result?.value;
+    };
+
+    const navigate = async (targetUrl) => {
+      await send('Page.navigate', { url: targetUrl });
+      await new Promise((r) => setTimeout(r, 450));
+    };
+
+    const setViewport = async (width, height, deviceScaleFactor = 2) => {
+      await send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor,
+        mobile: width < 500,
+      });
+      await new Promise((r) => setTimeout(r, 150));
+    };
+
+    const screenshot = async (outPath, fullPage = false) => {
+      let clip;
+      if (fullPage) {
+        const metrics = await send('Page.getLayoutMetrics');
+        const h = Math.min(4800, Math.ceil(metrics.contentSize?.height || 900));
+        const w = Math.ceil(metrics.contentSize?.width || 1440);
+        clip = { x: 0, y: 0, width: w, height: h, scale: 1 };
+      }
+      const { data } = await send('Page.captureScreenshot', {
+        format: 'png',
+        ...(clip ? { clip, captureBeyondViewport: true } : {}),
+      });
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
+      return outPath;
+    };
+
+    const result = await fn({ send, evalJs, navigate, setViewport, screenshot, events });
+    ws.close();
+    return { available: true, ...result };
+  } finally {
+    try { proc.kill('SIGKILL'); } catch {}
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  }
+}
+
+export async function auditHtmlPage(targetPathOrUrl, options = {}) {
+  const url = /^https?:\/\//.test(targetPathOrUrl)
+    ? targetPathOrUrl
+    : pathToFileURL(path.resolve(targetPathOrUrl)).href;
+
+  return withHeadlessChrome(async ({ evalJs, navigate, setViewport, screenshot, events }) => {
+    await setViewport(1440, 900, 2);
+    await navigate(url);
+
+    const desktop = await evalJs(`(() => {
+      const overflow = document.documentElement.scrollWidth - window.innerWidth;
+      const isVisible = (el) => {
+        const s = getComputedStyle(el);
+        return s.display !== 'none' && s.visibility !== 'hidden' && el.offsetParent !== null || el.tagName === 'svg' && el.closest('.sky-slide:not(.is-current-slide)') === null;
+      };
+      const svgs = [...document.querySelectorAll('svg')].filter(s => document.body.dataset.view !== 'deck' || s.closest('.is-current-slide')).map(s => {
+        const r = s.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      });
+      const canvases = [...document.querySelectorAll('canvas')].filter(c => document.body.dataset.view !== 'deck' || c.closest('.is-current-slide')).map(c => {
+        const r = c.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      });
+      const title = document.querySelector('h1')?.textContent?.trim() || document.title;
+      return {
+        title,
+        overflow,
+        initialView: document.body.dataset.view,
+        svgCount: svgs.length,
+        svgsValid: svgs.every(s => s.w > 100 && s.h > 80),
+        canvasCount: canvases.length,
+        canvasesValid: canvases.every(c => c.w > 150 && c.h > 120),
+        register: document.documentElement.dataset.register,
+        theme: document.documentElement.dataset.theme,
+      };
+    })()`);
+
+    const shots = {};
+    if (options.screenshotDir) {
+      const base = options.name || 'page';
+      shots.desktop = await screenshot(path.join(options.screenshotDir, `${base}-desktop.png`), false);
+      if (options.fullPage) {
+        shots.full = await screenshot(path.join(options.screenshotDir, `${base}-full.png`), true);
+      }
+    }
+
+    // Exercise interactive controls (Theme toggle, Deck toggle, Topology replay, Sandbox slider, Ask select)
+    const interactions = await evalJs(`(async () => {
+      const checks = {};
+      // 1. Theme switch
+      const tBtn = document.querySelector('[data-theme-toggle]');
+      if (tBtn) {
+        const before = document.documentElement.dataset.theme;
+        tBtn.click();
+        checks.themeToggled = document.documentElement.dataset.theme !== before;
+        tBtn.click(); // restore
+      }
+      // 2. Deck switch
+      const dBtn = document.querySelector('[data-view-btn="deck"]');
+      if (dBtn) {
+        dBtn.click();
+        checks.deckEntered = document.body.dataset.view === 'deck';
+        document.querySelector('[data-deck-next]')?.click();
+        checks.deckCounter = document.querySelector('[data-deck-counter]')?.textContent?.trim() || '';
+        document.querySelector('[data-view-btn="read"]')?.click();
+        const allSvgsInRead = [...document.querySelectorAll('svg')].map(s => s.getBoundingClientRect());
+        checks.allSvgsValidInRead = allSvgsInRead.every(r => r.width > 100 && r.height > 80);
+        const canvasDrawn = [...document.querySelectorAll('canvas')].map(c => {
+          try {
+            const ctx = c.getContext('2d');
+            const d = ctx.getImageData(0, 0, c.width, c.height).data;
+            let nonZero = 0;
+            for (let i = 3; i < d.length; i += 16) if (d[i] > 0) nonZero++;
+            return nonZero;
+          } catch { return 0; }
+        });
+        checks.canvasesDrawn = canvasDrawn.every(n => n > 100);
+      }
+      // 3. Topology replay
+      const topoNext = document.querySelector('[data-topo-next]');
+      if (topoNext) {
+        topoNext.click();
+        checks.topologyActiveNodes = document.querySelectorAll('.sky-node.is-active').length;
+      }
+      // 4. Sandbox slider live math update
+      const slider = document.querySelector('[data-sb-ctrl]');
+      if (slider) {
+        const outEl = document.querySelector('[data-sb-out]');
+        const beforeOut = outEl?.textContent;
+        slider.value = slider.min;
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        const afterMin = outEl?.textContent;
+        slider.value = slider.max;
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        const afterMax = outEl?.textContent;
+        checks.sandboxReactive = beforeOut !== afterMin || afterMin !== afterMax;
+      }
+      // 5. Ask selection + Respond preview
+      const opt = document.querySelector('.sky-opt input');
+      if (opt) {
+        opt.click();
+        checks.askAnswered = document.querySelectorAll('.sky-ask.is-answered').length;
+      }
+      return checks;
+    })()`);
+
+    // Mobile 390px viewport check
+    await setViewport(390, 844, 2);
+    const mobile = await evalJs(`(() => ({
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      barHeight: Math.round(document.querySelector('.sky-bar')?.getBoundingClientRect().height || 0)
+    }))()`);
+
+    if (options.screenshotDir && options.captureMobile) {
+      const base = options.name || 'page';
+      shots.mobile = await screenshot(path.join(options.screenshotDir, `${base}-mobile.png`), false);
+    }
+
+    const pageErrors = events
+      .filter((e) => e.method === 'Runtime.exceptionThrown')
+      .map((e) => e.params?.exceptionDetails?.text || 'Uncaught exception');
+
+    const ok =
+      pageErrors.length === 0 &&
+      desktop.overflow <= 4 &&
+      mobile.overflow <= 4 &&
+      desktop.svgsValid &&
+      desktop.canvasesValid;
+
+    return { ok, desktop, mobile, interactions, pageErrors, shots };
+  });
+}

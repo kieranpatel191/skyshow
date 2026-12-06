@@ -1,0 +1,31 @@
+{
+  "name": "skyshow",
+  "version": "0.1.0",
+  "description": "Turn any idea, workflow, plan, or codebase into a museum-grade, self-contained interactive HTML artifact — 1/8 token semantic DSL, 5 unified modalities, preference-first workflow engine, and cross-agent bidirectional loop.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "skyshow": "./bin/skyshow.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/core.test.mjs test/mcp.test.mjs test/studio.test.mjs",
+    "test:e2e": "node test/browser.e2e.mjs",
+    "test:all": "npm test && npm run test:e2e",
+    "build:examples": "node bin/skyshow.mjs build-examples",
+    "studio": "node bin/skyshow.mjs studio",
+    "mcp": "node bin/skyshow.mjs mcp"
+  },
+  "keywords": [
+    "interactive-html",
+    "ai-agent",
+    "mcp",
+    "skill",
+    "diagrams",
+    "decision-tree",
+    "causal-sandbox",
+    "slides"
+  ]
+}
