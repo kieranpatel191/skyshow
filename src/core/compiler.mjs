@@ -9,6 +9,7 @@ import { parseManuscript } from './parser.mjs';
 import { normalizeIR } from './ir.mjs';
 import { validateIR } from './validator.mjs';
 import { getClientExprSnippet } from './expr.mjs';
+import { getIso3DEngineSnippet } from '../runtime/iso3d.js';
 import { buildStylesheet } from '../themes/stylesheets.mjs';
 import { MODE_META, REGISTER_META, LAYOUT_META } from './config.mjs';
 import {
@@ -20,6 +21,9 @@ import {
   renderSteps,
   renderCode,
   renderAskCard,
+  renderKv,
+  renderCallout,
+  renderTree,
 } from '../renderers/blocks.mjs';
 import { renderTopology } from '../renderers/topology.mjs';
 import { renderPlanTree } from '../renderers/plan-tree.mjs';
@@ -64,6 +68,12 @@ function renderBlockHtml(block, baseDir = '') {
       return renderCases(block);
     case 'mockup':
       return renderMockup(block);
+    case 'kv':
+      return renderKv(block);
+    case 'callout':
+      return renderCallout(block);
+    case 'tree':
+      return renderTree(block);
     case 'prose':
     default:
       return renderMarkdownProse(block.markdown || '', baseDir);
@@ -95,6 +105,9 @@ function getBlockAnchorTitle(b, idx) {
     steps: '演进路径',
     ask: '待拍板决策',
     code: '代码片段',
+    kv: '核心规格',
+    callout: '关键说明',
+    tree: '目录结构',
     prose: `章节 ${idx + 1}`,
   };
   return fallbacks[b.type] || `区块 ${idx + 1}`;
@@ -111,7 +124,23 @@ function buildMainContentHtml(ir, baseDir) {
 
   const renderSec = (b, idx, extraClass = '') => {
     const anchorId = `sec_${escHtml(b.id || idx + 1)}`;
-    return `<section id="${anchorId}" class="sky-section sky-slide${extraClass ? ' ' + extraClass : ''}" data-block-type="${escHtml(b.type)}" data-slide-idx="${idx + 1}">\n${renderBlockHtml(b, baseDir)}\n</section>`;
+    const span = b.span && b.span >= 3 && b.span <= 12 ? b.span : 12;
+    const isPanel = Boolean(b.panel || (b.span && b.span < 12));
+    const cls = [
+      'sky-section',
+      'sky-slide',
+      `sky-span-${span}`,
+      isPanel ? 'sky-is-panel' : '',
+      extraClass,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const panelBar = b.panel
+      ? `<div class="sky-panel-bar"><span class="sky-panel-id">${escHtml(b.panel)}</span>${
+          b.meta ? `<span class="sky-panel-meta">${escHtml(b.meta)}</span>` : ''
+        }</div>`
+      : '';
+    return `<section id="${anchorId}" class="${cls}" data-block-type="${escHtml(b.type)}" data-span="${span}" data-slide-idx="${idx + 1}">\n${panelBar}\n${renderBlockHtml(b, baseDir)}\n</section>`;
   };
 
   // --- LAYOUT B: SWISS BROADSHEET (Left Sticky Thesis + Metrics + TOC | Right Wide Visual Stage) ---
@@ -144,7 +173,7 @@ function buildMainContentHtml(ir, baseDir) {
         ${railMetrics}
         ${tocHtml}
       </aside>
-      <div class="sky-broadsheet-stage">
+      <div class="sky-broadsheet-stage sky-bento-grid">
         ${stageHtml}
       </div>
     </div>`;
@@ -187,7 +216,7 @@ function buildMainContentHtml(ir, baseDir) {
     </div>`;
   }
 
-  // --- LAYOUT A: MONOGRAPH (Classic Single-Column Editorial Narrative) ---
+  // --- LAYOUT A: MONOGRAPH (Classic Single-Column Editorial Narrative + Optional 12-Col Bento Grid) ---
   const sectionsHtml = blocks.map((b, idx) => renderSec(b, idx)).join('\n\n');
   return `<div class="sky-masthead sky-slide is-current-slide" data-slide-idx="0">
       <h1 class="sky-title">${escHtml(ir.meta.title)}</h1>
@@ -195,7 +224,9 @@ function buildMainContentHtml(ir, baseDir) {
       ${metaBits.length ? `<div class="sky-meta-row">${metaBits.join('<span class="sky-meta-sep">·</span>')}</div>` : ''}
     </div>
 
-    ${sectionsHtml}`;
+    <div class="sky-bento-grid">
+      ${sectionsHtml}
+    </div>`;
 }
 
 export function compileManuscript(source, options = {}) {
@@ -247,7 +278,8 @@ export function compileManuscript(source, options = {}) {
     .join('');
 
   const css = buildStylesheet();
-  const clientCode = `${getClientExprSnippet()}\n${loadClientRuntime()}`;
+  const clientCode = `${getClientExprSnippet()}\n${getIso3DEngineSnippet()}\n${loadClientRuntime()}`;
+  const hasBento = (ir.blocks || []).some((b) => (b.span && b.span < 12) || b.panel);
   const initialView = ir.style.initialView === 'deck' ? 'deck' : 'read';
   const respondBtnClass = ir.askCount > 0 ? 'sky-btn sky-btn-primary' : 'sky-btn sky-btn-ghost';
 
@@ -308,11 +340,11 @@ export function compileManuscript(source, options = {}) {
     </div>
   </header>
 
-  <main class="sky-main">
+  <main class="sky-main"${hasBento ? ' data-has-bento="true"' : ''}>
     ${mainInnerHtml}
   </main>
 
-  <div class="sky-float-bar${ir.askCount > 0 ? '' : ' is-hidden'}" data-float-bar>
+  <div class="sky-float-bar is-hidden" data-float-bar>
     <span class="sky-float-status" data-float-status>待拍板 ${ir.askCount} 项</span>
     <div style="display:flex;gap:6px;">
       ${ir.askCount > 0 ? '<button type="button" class="sky-btn" data-next-ask>下一项</button>' : ''}

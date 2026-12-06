@@ -2,7 +2,7 @@
  * Inverted-Pyramid Claim Tree Renderer (Why > What > How > Where).
  * Fuses html-plan's progressive disclosure & inline Respond loop with museum-grade restraint.
  */
-import { escHtml, renderInlineMd, renderAskCard } from './blocks.mjs';
+import { escHtml, renderInlineMd, renderAskCard, renderHighlightedCode } from './blocks.mjs';
 
 const LEVEL_LABELS = {
   what: '做什么',
@@ -23,13 +23,39 @@ function renderExhibit(ex, claimId, idx) {
           <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-schema-revert="${escHtml(schemaId)}" style="padding:2px 7px;font-size:11px;">还原</button>
         </div>
       </div>
-      <textarea class="sky-schema-edit" data-schema-id="${escHtml(schemaId)}" data-schema-orig="${escHtml(ex.content)}">${escHtml(ex.content)}</textarea>
+      <textarea class="sky-schema-edit" rows="${Math.max(3, String(ex.content || '').split('\n').length + 1)}" data-schema-id="${escHtml(schemaId)}" data-schema-orig="${escHtml(ex.content)}">${escHtml(ex.content)}</textarea>
+    </div>`;
+  }
+  if (ex.kind === 'calls') {
+    const opSymbols = { add: '+', mod: '~', del: '−', ctx: '·' };
+    const rowsHtml = (ex.rows || [])
+      .map((r) => {
+        const indentPx = Math.min(5, Math.max(0, r.depth || 0)) * 16;
+        const refBtn = r.ref
+          ? `<button type="button" class="sky-call-ref" data-call-jump="${escHtml(r.ref)}" title="定位到代码与修改说明">${escHtml(r.ref)}</button>`
+          : '';
+        return `<div class="sky-call-row" data-op="${escHtml(r.op || 'ctx')}" style="padding-left:${10 + indentPx}px;">
+          <span class="sky-call-op">${opSymbols[r.op] || '·'}</span>
+          <span class="sky-call-name">${escHtml(r.text)}</span>
+          ${refBtn}
+        </div>`;
+      })
+      .join('');
+    return `<div class="sky-exhibit">
+      <div class="sky-exhibit-bar">
+        <span>调用链变更 · 点击右侧路径直达改动位置</span>
+        <span class="sky-ref-chip">+ 新增 · ~ 修改 · − 移除</span>
+      </div>
+      <div class="sky-calls">${rowsHtml}</div>
     </div>`;
   }
   if (ex.kind === 'code') {
-    return `<div class="sky-exhibit">
-      <div class="sky-exhibit-bar"><span>代码证据 · ${escHtml(ex.lang)}</span></div>
-      <pre><code>${escHtml(ex.content)}</code></pre>
+    return `<div class="sky-exhibit"${ex.ref ? ` data-claim-at="${escHtml(ex.ref)}"` : ''}>
+      <div class="sky-exhibit-bar">
+        <span>代码变更 · ${escHtml(ex.lang)}</span>
+        ${ex.ref ? `<span class="sky-ref-chip">${escHtml(ex.ref)}</span>` : ''}
+      </div>
+      ${renderHighlightedCode(ex.content, ex.lang, ex.ref || '')}
     </div>`;
   }
   return `<div class="sky-exhibit">
@@ -50,7 +76,7 @@ function renderClaim(claim, depth, pathPrefix) {
     .map((ch, i) => renderClaim(ch, depth + 1, `${claimId}_${i}`))
     .join('');
 
-  return `<div class="sky-claim${collapsed}" data-depth="${depth}" data-level="${escHtml(claim.level)}">
+  return `<div class="sky-claim${collapsed}" data-depth="${depth}" data-level="${escHtml(claim.level)}"${claim.ref ? ` data-claim-at="${escHtml(claim.ref)}"` : ''}>
     <div class="sky-claim-head">
       <button type="button" class="sky-claim-toggle" data-claim-toggle aria-expanded="${collapsed ? 'false' : 'true'}">
         <span class="sky-claim-caret">${hasBody ? '▾' : '·'}</span>

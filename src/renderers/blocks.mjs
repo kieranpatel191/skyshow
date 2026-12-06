@@ -185,14 +185,114 @@ export function renderSteps(block) {
     <div class="sky-steps-list">${items}</div>`;
 }
 
+function highlightLineRaw(raw, lang = 'text') {
+  const isSql = lang === 'sql';
+  const re = isSql
+    ? /(--[^\n]*)|('(?:\\.|[^'\\])*')|\b(SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|INDEX|PRIMARY|KEY|NOT|NULL|DEFAULT|UNIQUE|REFERENCES|ON|AND|OR|AS|JOIN|TIMESTAMPTZ|TEXT|INTEGER|BIGINT|BOOLEAN|UUID|CHECK|ENUM|STATUS)\b|\b(\d+(?:\.\d+)?)\b/gi
+    : /(\/\/[^\n]*|#\s[^\n]*)|('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`)|\b(export|import|from|async|await|function|const|let|var|return|if|else|for|while|try|catch|throw|new|class|interface|type|extends|implements|true|false|null|undefined|void|def|fn|pub|struct|enum|match)\b|\b(\d+(?:\.\d+)?)\b/g;
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = re.exec(raw))) {
+    if (m.index > last) out += escHtml(raw.slice(last, m.index));
+    if (m[1]) out += `<span class="sky-hl-cmt">${escHtml(m[1])}</span>`;
+    else if (m[2]) out += `<span class="sky-hl-str">${escHtml(m[2])}</span>`;
+    else if (m[3]) out += `<span class="sky-hl-kw">${escHtml(m[3])}</span>`;
+    else if (m[4]) out += `<span class="sky-hl-num">${escHtml(m[4])}</span>`;
+    else out += escHtml(m[0]);
+    last = re.lastIndex;
+  }
+  if (last < raw.length) out += escHtml(raw.slice(last));
+  return out;
+}
+
+export function renderHighlightedCode(codeStr, lang = 'text', ref = '') {
+  const lines = String(codeStr || '').replace(/\r\n/g, '\n').split('\n');
+  const startMatch = String(ref || '').match(/:(\d+)$/);
+  const startLine = startMatch ? Number(startMatch[1]) : 1;
+  const rows = lines
+    .map((line, i) => {
+      let diff = 'ctx';
+      let gutter = '';
+      let body = line;
+      if (/^\+\s/.test(line)) { diff = 'add'; gutter = '+'; body = line.slice(2); }
+      else if (/^-\s/.test(line)) { diff = 'del'; gutter = '−'; body = line.slice(2); }
+      else if (/^~\s/.test(line)) { diff = 'mod'; gutter = '~'; body = line.slice(2); }
+      const ln = startLine + i;
+      const targetLabel = ref ? `${ref.replace(/:\d+$/, '')}:${ln}` : `代码第 ${ln} 行`;
+      return `<div class="sky-code-line" data-diff="${diff}">
+        <span class="sky-code-ln">${ln}</span>
+        <span class="sky-code-gut">${gutter}</span>
+        <span class="sky-code-src">${highlightLineRaw(body, lang) || ' '}</span>
+        <button type="button" class="sky-line-cmt" data-comment-target="${escHtml(targetLabel)}" title="批注这一行">+</button>
+      </div>`;
+    })
+    .join('');
+  return `<div class="sky-code-block" data-lang="${escHtml(lang)}">${rows}</div>`;
+}
+
 export function renderCode(block) {
-  return `<div class="sky-exhibit">
+  return `<div class="sky-exhibit"${block.ref ? ` data-claim-at="${escHtml(block.ref)}"` : ''}>
     <div class="sky-exhibit-bar">
       <span>${escHtml(block.title || block.lang || '代码片段')}</span>
       ${block.ref ? `<span class="sky-ref-chip">${escHtml(block.ref)}</span>` : `<span>${escHtml(block.lang)}</span>`}
     </div>
-    <pre><code>${escHtml(block.content)}</code></pre>
+    ${renderHighlightedCode(block.content, block.lang || 'text', block.ref || '')}
   </div>`;
+}
+
+export function renderKv(block) {
+  const rows = (block.items || [])
+    .map(
+      (it) => `<div class="sky-kv-row" data-tone="${escHtml(it.tone || 'neutral')}">
+      <dt class="sky-kv-key">${renderInlineMd(it.key)}</dt>
+      <dd class="sky-kv-val"><span>${renderInlineMd(it.value)}</span>${it.note ? `<span class="sky-kv-note">${renderInlineMd(it.note)}</span>` : ''}</dd>
+    </div>`
+    )
+    .join('');
+  const head = block.title
+    ? `<div class="sky-sec-head sky-sec-head-compact">
+        <div>
+          <h2 class="sky-sec-title">${escHtml(block.title)}</h2>
+          ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
+        </div>
+      </div>`
+    : '';
+  return `${head}<dl class="sky-kv" data-cols="${block.cols === 2 ? '2' : '1'}">${rows}</dl>`;
+}
+
+export function renderCallout(block) {
+  const tone = block.tone || 'info';
+  const icons = { info: '注', warn: '注意', ok: '结论', danger: '警示' };
+  return `<aside class="sky-callout" data-tone="${escHtml(tone)}">
+    <div class="sky-callout-head">
+      <span class="sky-callout-tag">${escHtml(icons[tone] || '说明')}</span>
+      ${block.title ? `<strong>${renderInlineMd(block.title)}</strong>` : ''}
+    </div>
+    <div class="sky-callout-body">${renderMarkdownProse(block.markdown || '')}</div>
+  </aside>`;
+}
+
+export function renderTree(block) {
+  const rows = (block.items || [])
+    .map((it) => {
+      const pad = Math.min(6, Math.max(0, it.depth || 0)) * 18;
+      const icon = it.isDir ? '▸' : '·';
+      return `<div class="sky-tree-row${it.isDir ? ' is-dir' : ''}" style="padding-left:${10 + pad}px;" data-tone="${escHtml(it.tone || 'neutral')}">
+        <span class="sky-tree-icon" aria-hidden="true">${icon}</span>
+        <span class="sky-tree-name">${escHtml(it.name)}</span>
+        ${it.badge ? `<span class="sky-tree-badge">${escHtml(it.badge)}</span>` : ''}
+        ${it.note ? `<span class="sky-tree-note">${renderInlineMd(it.note)}</span>` : ''}
+      </div>`;
+    })
+    .join('');
+  return `<div class="sky-sec-head sky-sec-head-compact">
+      <div>
+        <h2 class="sky-sec-title">${escHtml(block.title || '目录结构')}</h2>
+        ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
+      </div>
+    </div>
+    <div class="sky-tree">${rows}</div>`;
 }
 
 export function renderAskCard(ask) {

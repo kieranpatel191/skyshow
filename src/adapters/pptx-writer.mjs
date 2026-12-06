@@ -257,6 +257,24 @@ function irToSlideModels(ir) {
         subtitle: '请在交互 HTML 页面中点选后一键回传',
         bullets: b.options || [],
       });
+    } else if (b.type === 'kv') {
+      slides.push({
+        title: b.title || '核心规格参数',
+        subtitle: b.caption || '',
+        bullets: (b.items || []).map((it) => `${it.key}：${it.value}${it.note ? `（${it.note}）` : ''}`),
+      });
+    } else if (b.type === 'callout') {
+      slides.push({
+        title: b.title || '关键提示',
+        subtitle: '',
+        bullets: String(b.markdown || '').split('\n').map((s) => s.trim()).filter(Boolean),
+      });
+    } else if (b.type === 'tree') {
+      slides.push({
+        title: b.title || '目录结构',
+        subtitle: b.caption || '',
+        bullets: (b.items || []).map((it) => `${'  '.repeat(it.depth || 0)}${it.name}${it.note ? ` — ${it.note}` : ''}`),
+      });
     }
   }
   return slides;

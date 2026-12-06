@@ -8,10 +8,10 @@ import { escHtml, renderInlineMd } from './blocks.mjs';
 
 function renderCurveChart(block) {
   const width = 760;
-  const height = 270;
+  const height = 282;
   const padL = 48;
   const padR = 24;
-  const padT = 26;
+  const padT = 40;
   const padB = 42;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
@@ -44,15 +44,18 @@ function renderCurveChart(block) {
     return `<text x="${x.toFixed(1)}" y="${height - 14}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.xUnit || '')}</text>`;
   });
 
-  // Optional shaded golden target zone on X axis
+  // Optional shaded golden target zone on X axis (label cleanly placed ABOVE top 100% gridline!)
   let zoneSvg = '';
   if (block.zoneMin !== null && block.zoneMax !== null) {
     const zx1 = sx(block.zoneMin);
     const zx2 = sx(block.zoneMax);
+    const zMid = (zx1 + zx2) / 2;
+    const zLabelW = Math.max(96, (block.zoneLabel || '').length * 9 + 18);
     zoneSvg = `<rect x="${zx1.toFixed(1)}" y="${padT}" width="${Math.max(4, zx2 - zx1).toFixed(1)}" height="${plotH}" fill="var(--ok-soft)" />
       <line x1="${zx1.toFixed(1)}" y1="${padT}" x2="${zx1.toFixed(1)}" y2="${padT + plotH}" stroke="var(--ok)" stroke-dasharray="3 3" stroke-width="1"/>
       <line x1="${zx2.toFixed(1)}" y1="${padT}" x2="${zx2.toFixed(1)}" y2="${padT + plotH}" stroke="var(--ok)" stroke-dasharray="3 3" stroke-width="1"/>
-      ${block.zoneLabel ? `<text x="${((zx1 + zx2) / 2).toFixed(1)}" y="${padT + 14}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ok)">${escHtml(block.zoneLabel)}</text>` : ''}`;
+      ${block.zoneLabel ? `<rect x="${(zMid - zLabelW / 2).toFixed(1)}" y="${(padT - 26).toFixed(1)}" width="${zLabelW.toFixed(1)}" height="19" rx="3" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="0.7"/>
+        <text x="${zMid.toFixed(1)}" y="${(padT - 13).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ok)">${escHtml(block.zoneLabel)}</text>` : ''}`;
   }
 
   // Smooth Catmull-Rom-like quadratic SVG path per series
@@ -182,6 +185,7 @@ export function renderCases(block) {
 
 export function renderMockup(block) {
   const device = block.device || 'desktop';
+  const frame = block.frame || 'card';
   const states = block.states || [];
   const tabsHtml =
     states.length > 1
@@ -206,17 +210,80 @@ export function renderMockup(block) {
         </div>`
         )
         .join('');
+      const pin1 = (s.pins || [])[0] ? `<span class="sky-pin-inline" title="${escHtml(s.pins[0].title)}">${escHtml(s.pins[0].badge)}</span>` : '';
+      const pin2 = (s.pins || [])[1] ? `<span class="sky-pin-inline" title="${escHtml(s.pins[1].title)}">${escHtml(s.pins[1].badge)}</span>` : '';
+      const menuHtml = (s.menu || []).length
+        ? `<div class="sky-mock-popover" role="menu">
+            ${pin1}
+            ${s.menu
+              .map(
+                (m) => `<button type="button" class="sky-mock-menu-item${m.active ? ' is-active' : ''}" data-mock-action="${escHtml(m.label)}">
+                <span>${escHtml(m.label)}</span>
+                ${m.hint ? `<span class="sky-mock-menu-hint">${escHtml(m.hint)}</span>` : ''}
+              </button>`
+              )
+              .join('')}
+          </div>`
+        : '';
       const actionsHtml = (s.actions || [])
         .map(
           (a, ai) =>
-            `<button type="button" class="sky-btn${ai === 0 ? ' sky-btn-primary' : ''}" data-mock-action="${escHtml(a)}">${escHtml(a)}</button>`
+            `<button type="button" class="sky-btn${ai === 0 ? ' sky-btn-primary' : ''}" data-mock-action="${escHtml(a)}">${escHtml(a)}${ai === 0 && (s.menu?.length ? pin2 : pin1) ? ` ${s.menu?.length ? pin2 : pin1}` : ''}</button>`
         )
         .join('');
+      const pinsHtml = (s.pins || []).length
+        ? `<div class="sky-pin-list">
+            ${s.pins
+              .map(
+                (p) => `<div class="sky-pin-item">
+                <span class="sky-pin-badge">${escHtml(p.badge)}</span>
+                <div><strong>${escHtml(p.title)}</strong>${p.detail ? `<span> — ${renderInlineMd(p.detail)}</span>` : ''}</div>
+              </div>`
+              )
+              .join('')}
+          </div>`
+        : '';
+
+      if (frame === 'composer') {
+        return `<div class="sky-mock-pane sky-mock-composer${idx === 0 ? ' is-active' : ''}" data-mock-pane="${idx}">
+          ${s.to ? `<div class="sky-comp-field"><span class="sky-comp-lbl">收件人</span><span class="sky-comp-chip">${escHtml(s.to)}</span></div>` : ''}
+          ${s.subject ? `<div class="sky-comp-field"><span class="sky-comp-lbl">主题</span><strong>${escHtml(s.subject)}</strong></div>` : ''}
+          ${s.headline ? `<div class="sky-mock-headline" style="margin-top:10px;">${renderInlineMd(s.headline)}</div>` : ''}
+          ${s.body ? `<p class="sky-mock-desc">${renderInlineMd(s.body)}</p>` : ''}
+          ${itemsHtml ? `<div class="sky-mock-list">${itemsHtml}</div>` : ''}
+          <div class="sky-comp-footer">
+            ${menuHtml}
+            ${actionsHtml ? `<div class="sky-mock-actions">${actionsHtml}</div>` : ''}
+          </div>
+          ${pinsHtml}
+        </div>`;
+      }
+
+      if (frame === 'terminal') {
+        const termLines = (s.rows || [])
+          .map(
+            (r) => `<div class="sky-term-line" data-tone="${escHtml(r.tone || 'neutral')}">
+            <span class="sky-term-prompt">${r.tone === 'accent' ? '$' : r.tone === 'ok' ? '✓' : '·'}</span>
+            <span>${escHtml(r.label)}</span>
+            ${r.value ? `<span class="sky-term-val">${escHtml(r.value)}</span>` : ''}
+          </div>`
+          )
+          .join('');
+        return `<div class="sky-mock-pane sky-mock-term${idx === 0 ? ' is-active' : ''}" data-mock-pane="${idx}">
+          ${s.headline ? `<div class="sky-term-head">${escHtml(s.headline)}</div>` : ''}
+          ${termLines}
+          ${actionsHtml ? `<div class="sky-mock-actions" style="margin-top:12px;">${actionsHtml}</div>` : ''}
+          ${pinsHtml}
+        </div>`;
+      }
+
       return `<div class="sky-mock-pane${idx === 0 ? ' is-active' : ''}" data-mock-pane="${idx}">
         ${s.headline ? `<div class="sky-mock-headline">${renderInlineMd(s.headline)}</div>` : ''}
         ${s.body ? `<p class="sky-mock-desc">${renderInlineMd(s.body)}</p>` : ''}
         ${itemsHtml ? `<div class="sky-mock-list">${itemsHtml}</div>` : ''}
+        ${menuHtml}
         ${actionsHtml ? `<div class="sky-mock-actions">${actionsHtml}</div>` : ''}
+        ${pinsHtml}
       </div>`;
     })
     .join('');
@@ -228,7 +295,7 @@ export function renderMockup(block) {
       </div>
       ${tabsHtml}
     </div>
-    <div class="sky-mock-device" data-device="${escHtml(device)}" data-mockup-root="${escHtml(block.id)}">
+    <div class="sky-mock-device" data-device="${escHtml(device)}" data-frame="${escHtml(frame)}" data-mockup-root="${escHtml(block.id)}">
       <div class="sky-mock-chrome">
         <span class="sky-mock-dots"><i></i><i></i><i></i></span>
         <span class="sky-mock-bar-title">${escHtml(block.windowTitle || block.title || '原型预览')}</span>

@@ -238,6 +238,7 @@ export async function auditHtmlPage(targetPathOrUrl, options = {}) {
       const base = options.name || 'page';
       shots.desktop = await screenshot(path.join(options.screenshotDir, `${base}-desktop.png`), false);
       if (options.fullPage) {
+        await evalJs(`document.querySelector('[data-float-bar]')?.classList.add('is-hidden')`);
         shots.full = await screenshot(path.join(options.screenshotDir, `${base}-full.png`), true);
       }
     }

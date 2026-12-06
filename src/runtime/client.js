@@ -243,9 +243,112 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   const edgeEls = [...wrap.querySelectorAll('.sky-edge')];
   const stepBtns = [...wrap.querySelectorAll('[data-topo-step]')];
   const playBtn = wrap.querySelector('[data-topo-play]');
+  const stageEl = wrap.querySelector('[data-topo-stage]');
+  const cameraEl = wrap.querySelector('[data-topo-camera]');
+  const zoomLbl = wrap.querySelector('[data-topo-zoom-lbl]');
+  const probeBtn = wrap.querySelector('[data-topo-probe]');
+  const particleLayer = wrap.querySelector('[data-flow-particles]');
   let stepIdx = -1;
   let focusedNodeId = null;
   let playTimer = null;
+  let probeMode = false;
+  let probeStart = null;
+  let camScale = 1;
+  let camX = 0;
+  let camY = 0;
+
+  function applyCamera() {
+    if (!cameraEl) return;
+    cameraEl.style.transform = `translate3d(${camX.toFixed(1)}px, ${camY.toFixed(1)}px, 0) scale(${camScale.toFixed(2)})`;
+    if (zoomLbl) zoomLbl.textContent = `${Math.round(camScale * 100)}%`;
+  }
+
+  wrap.querySelectorAll('[data-topo-zoom]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dir = Number(btn.dataset.topoZoom);
+      if (dir === 0) { camScale = 1; camX = 0; camY = 0; }
+      else camScale = Math.max(0.65, Math.min(2.2, Number((camScale + dir * 0.2).toFixed(2))));
+      if (camScale <= 1) { camX = 0; camY = 0; }
+      applyCamera();
+    });
+  });
+
+  if (stageEl && cameraEl) {
+    let panning = false, px0 = 0, py0 = 0;
+    stageEl.addEventListener('pointerdown', (e) => {
+      if (camScale <= 1.02) return;
+      if (e.target.closest('.sky-node, button')) return;
+      panning = true; px0 = e.clientX - camX; py0 = e.clientY - camY;
+      cameraEl.classList.add('is-panning');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!panning) return;
+      camX = e.clientX - px0; camY = e.clientY - py0;
+      applyCamera();
+    });
+    window.addEventListener('pointerup', () => {
+      if (panning) { panning = false; cameraEl.classList.remove('is-panning'); }
+    });
+  }
+
+  function setProbeMode(on) {
+    probeMode = on;
+    probeStart = null;
+    probeBtn?.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) {
+      stopPlay();
+      setInspector('<span><strong>路径探针已开启</strong> — 请依次点击「起点」与「终点」节点，自动追踪最短调用路径。</span>');
+    } else {
+      resetAll();
+    }
+  }
+
+  probeBtn?.addEventListener('click', () => setProbeMode(!probeMode));
+
+  function traceRoute(fromId, toId) {
+    const bfs = (undirected = false) => {
+      const q = [[fromId]];
+      const seen = new Set([fromId]);
+      while (q.length) {
+        const path = q.shift();
+        const cur = path[path.length - 1];
+        if (cur === toId) return path;
+        for (const e of edges) {
+          if (e.from === cur && !seen.has(e.to)) {
+            seen.add(e.to); q.push([...path, e.to]);
+          } else if (undirected && e.to === cur && !seen.has(e.from)) {
+            seen.add(e.from); q.push([...path, e.from]);
+          }
+        }
+      }
+      return null;
+    };
+    const path = bfs(false) || bfs(true);
+    if (!path) {
+      setInspector(`<span><strong>${nodesMap.get(fromId)?.label || fromId}</strong> 与 <strong>${nodesMap.get(toId)?.label || toId}</strong> 之间无连通路径。</span>`);
+      probeStart = null;
+      return;
+    }
+    const nodeSet = new Set(path);
+    const edgeSet = new Set();
+    for (let i = 0; i < path.length - 1; i++) {
+      edgeSet.add(`${path[i]}->${path[i + 1]}`);
+      edgeSet.add(`${path[i + 1]}->${path[i]}`);
+    }
+    nodeEls.forEach((el) => {
+      const id = el.dataset.nodeId;
+      el.classList.toggle('is-active', nodeSet.has(id));
+      el.classList.toggle('is-dim', !nodeSet.has(id));
+    });
+    edgeEls.forEach((el) => {
+      const hit = edgeSet.has(el.dataset.edge);
+      el.classList.toggle('is-active', hit);
+      el.classList.toggle('is-dim', !hit);
+    });
+    const chain = path.map((id) => nodesMap.get(id)?.label || id).join(' → ');
+    setInspector(`<span><strong>最短路径（${path.length - 1} 跳）</strong>：${chain}</span><span class="sky-ref-chip">再点任意节点重测</span>`);
+    probeStart = null;
+  }
 
   function setInspector(html) {
     if (!inspector || !inspectorWrap) return;
@@ -271,6 +374,9 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     stopPlay();
     stepIdx = -1;
     focusedNodeId = null;
+    probeMode = false;
+    probeStart = null;
+    probeBtn?.setAttribute('aria-pressed', 'false');
     nodeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
     edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
     stepBtns.forEach((b) => b.classList.remove('is-current'));
@@ -278,6 +384,25 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   }
 
   function highlightNode(nodeId) {
+    if (probeMode) {
+      if (!probeStart) {
+        probeStart = nodeId;
+        nodeEls.forEach((el) => {
+          el.classList.toggle('is-active', el.dataset.nodeId === nodeId);
+          el.classList.remove('is-dim');
+        });
+        edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
+        setInspector(`<span>已选起点 <strong>${nodesMap.get(nodeId)?.label || nodeId}</strong> — 请继续点击目标终点节点…</span>`);
+        return;
+      }
+      if (probeStart === nodeId) {
+        probeStart = null;
+        setInspector('<span>已取消起点，请重新点击起点节点。</span>');
+        return;
+      }
+      traceRoute(probeStart, nodeId);
+      return;
+    }
     // Second click on same node toggles cleanly back to panorama!
     if (focusedNodeId === nodeId) {
       resetAll();
@@ -402,9 +527,80 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       applyStep(stepIdx + 1);
     }, 1800);
   });
+
+  // Live SVG path flow particles (follows exact getPointAtLength geometry; zero CPU offscreen / reduced motion)
+  if (particleLayer && edgeEls.length && !prefersReducedMotion()) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const runners = edgeEls.slice(0, 14).map((edgeEl, i) => {
+      const pathEl = edgeEl.querySelector('path.sky-edge-path');
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('r', '2.7');
+      dot.setAttribute('class', 'sky-flow-dot');
+      particleLayer.appendChild(dot);
+      return { edgeEl, pathEl, dot, t: (i * 0.23) % 1 };
+    });
+    let vis = true;
+    let pRaf = null;
+    function tickParticles() {
+      if (!vis || document.hidden || prefersReducedMotion()) { pRaf = null; return; }
+      const hasAnyActive = edgeEls.some((el) => el.classList.contains('is-active'));
+      for (const r of runners) {
+        if (!r.pathEl || typeof r.pathEl.getTotalLength !== 'function') continue;
+        const isAct = r.edgeEl.classList.contains('is-active');
+        const show = hasAnyActive ? isAct : r.edgeEl.dataset.kind !== 'fallback';
+        if (!show) { r.dot.style.opacity = '0'; continue; }
+        const len = r.pathEl.getTotalLength();
+        if (len < 12) { r.dot.style.opacity = '0'; continue; }
+        r.t = (r.t + (isAct ? 0.014 : 0.0055)) % 1;
+        const pt = r.pathEl.getPointAtLength(r.t * len);
+        r.dot.setAttribute('cx', pt.x.toFixed(1));
+        r.dot.setAttribute('cy', pt.y.toFixed(1));
+        r.dot.style.opacity = isAct ? '0.95' : '0.45';
+      }
+      pRaf = requestAnimationFrame(tickParticles);
+    }
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((ents) => {
+        vis = ents[0]?.isIntersecting ?? true;
+        if (vis && !pRaf) pRaf = requestAnimationFrame(tickParticles);
+      }, { threshold: 0.05 });
+      io.observe(wrap);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && vis && !pRaf) pRaf = requestAnimationFrame(tickParticles);
+    });
+    pRaf = requestAnimationFrame(tickParticles);
+  }
 });
 
-/* --- 4. Plan Tree Smooth Disclosure & Reversible Schema Editing --- */
+/* --- 4. Plan Tree Smooth Disclosure, Call-Stack Jump & Reversible Schema Editing --- */
+document.querySelectorAll('[data-call-jump]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const ref = (btn.dataset.callJump || '').trim();
+    if (!ref) return;
+    const baseFile = ref.replace(/:\d+$/, '');
+    const targets = [...document.querySelectorAll('[data-claim-at]')];
+    const hit =
+      targets.find((el) => el.dataset.claimAt === ref) ||
+      targets.find((el) => (el.dataset.claimAt || '').startsWith(baseFile)) ||
+      targets.find((el) => ref.startsWith((el.dataset.claimAt || '').replace(/:\d+$/, '')));
+    if (!hit) { showToast(`未找到定位目标：${ref}`); return; }
+    // Expand target and all ancestor claims
+    let cur = hit;
+    while (cur) {
+      if (cur.classList?.contains('sky-claim')) {
+        cur.classList.remove('is-collapsed');
+        cur.querySelector(':scope > .sky-claim-head [data-claim-toggle]')?.setAttribute('aria-expanded', 'true');
+      }
+      cur = cur.parentElement;
+    }
+    hit.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    hit.classList.remove('is-jump-flash');
+    void hit.offsetWidth;
+    hit.classList.add('is-jump-flash');
+    setTimeout(() => hit.classList.remove('is-jump-flash'), 1400);
+  });
+});
 document.querySelectorAll('[data-claim-toggle]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const claim = btn.closest('.sky-claim');
@@ -512,7 +708,8 @@ function updateRespondCounters() {
   }
 
   if (floatBar) {
-    const shouldShow = totalAsks > 0 || totalSignals > 0;
+    const scrolledPastFold = (window.scrollY || 0) > 240;
+    const shouldShow = totalSignals > 0 || (totalAsks > 0 && scrolledPastFold);
     floatBar.classList.toggle('is-hidden', !shouldShow);
     const remaining = Math.max(0, totalAsks - answered);
     if (floatStatus) {
@@ -522,6 +719,10 @@ function updateRespondCounters() {
     }
   }
 }
+
+window.addEventListener('scroll', () => {
+  if (askCards.length > 0 && floatBar) updateRespondCounters();
+}, { passive: true });
 
 askCards.forEach((card) => {
   const id = card.dataset.askId;
@@ -593,7 +794,7 @@ function renderCommentPill(host, item) {
 document.querySelectorAll('[data-comment-target]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.commentTarget || '页面区块';
-    const host = btn.closest('.sky-section, .sky-claim') || btn.parentElement;
+    const host = btn.closest('.sky-exhibit, .sky-claim, .sky-section') || btn.parentElement;
     const existing = host.querySelector(':scope > .sky-inline-comment-box');
     if (existing) { existing.remove(); return; }
     const box = document.createElement('div');
@@ -787,242 +988,7 @@ sendBtn?.addEventListener('click', async () => {
 
 updateRespondCounters();
 
-/* --- 6. Zero-CDN 3D Isometric Cutaway Engine (Momentum + Idle Sleep) --- */
-function mount3DScene(container, getParams) {
-  const canvas = container.querySelector('[data-scene3d-canvas]');
-  if (!canvas) return null;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  const DEFAULT_AZ = 0.65;
-  const DEFAULT_EL = 0.48;
-  let az = DEFAULT_AZ;
-  let el = DEFAULT_EL;
-  let velAz = 0;
-  let velEl = 0;
-  let exploded = false;
-  let explodeFactor = 0;
-  let dragging = false;
-  let lastX = 0;
-  let lastY = 0;
-  let tick = 0;
-  let inViewport = true;
-  let rafId = null;
-
-  const cutBtn = container.querySelector('[data-3d-cutaway]');
-  const resetBtn = container.querySelector('[data-3d-reset]');
-
-  function syncResetVisibility() {
-    const modified = exploded || Math.abs(az - DEFAULT_AZ) > 0.04 || Math.abs(el - DEFAULT_EL) > 0.04;
-    resetBtn?.classList.toggle('is-hidden', !modified);
-  }
-
-  cutBtn?.addEventListener('click', () => {
-    exploded = !exploded;
-    cutBtn.textContent = exploded ? '合拢装配' : '剖面展开';
-    syncResetVisibility();
-    ensureLoop();
-  });
-
-  resetBtn?.addEventListener('click', () => {
-    az = DEFAULT_AZ;
-    el = DEFAULT_EL;
-    velAz = 0;
-    velEl = 0;
-    exploded = false;
-    if (cutBtn) cutBtn.textContent = '剖面展开';
-    syncResetVisibility();
-    drawFrame(false);
-  });
-
-  canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
-    velAz = 0;
-    velEl = 0;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    canvas.setPointerCapture?.(e.pointerId);
-    ensureLoop();
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const dx = (e.clientX - lastX) * 0.01;
-    const dy = (e.clientY - lastY) * 0.008;
-    az += dx;
-    el = Math.max(0.15, Math.min(1.15, el + dy));
-    velAz = dx * 0.7;
-    velEl = dy * 0.6;
-    lastX = e.clientX;
-    lastY = e.clientY;
-    syncResetVisibility();
-    if (prefersReducedMotion()) drawFrame(false);
-  });
-  const stopDrag = () => { dragging = false; };
-  canvas.addEventListener('pointerup', stopDrag);
-  canvas.addEventListener('pointercancel', stopDrag);
-
-  function proj(x, y, z, cx, cy, scale) {
-    const ca = Math.cos(az), sa = Math.sin(az);
-    const ce = Math.cos(el), se = Math.sin(el);
-    const rx = x * ca - z * sa;
-    const rz = x * sa + z * ca;
-    const ry = y * ce - rz * se;
-    return [cx + rx * scale, cy - ry * scale, rz];
-  }
-
-  function drawBox(cx, cy, sc, x0, y0, z0, w, h, d, fillTop, fillLeft, fillRight, stroke) {
-    const hw = w / 2, hd = d / 2;
-    const pts = [
-      proj(x0 - hw, y0, z0 - hd, cx, cy, sc),
-      proj(x0 + hw, y0, z0 - hd, cx, cy, sc),
-      proj(x0 + hw, y0, z0 + hd, cx, cy, sc),
-      proj(x0 - hw, y0, z0 + hd, cx, cy, sc),
-      proj(x0 - hw, y0 + h, z0 - hd, cx, cy, sc),
-      proj(x0 + hw, y0 + h, z0 - hd, cx, cy, sc),
-      proj(x0 + hw, y0 + h, z0 + hd, cx, cy, sc),
-      proj(x0 - hw, y0 + h, z0 + hd, cx, cy, sc),
-    ];
-    const poly = (idxs, fill) => {
-      ctx.beginPath();
-      idxs.forEach((i, k) => (k === 0 ? ctx.moveTo(pts[i][0], pts[i][1]) : ctx.lineTo(pts[i][0], pts[i][1])));
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    };
-    poly([0, 1, 5, 4], fillLeft);
-    poly([1, 2, 6, 5], fillRight);
-    poly([2, 3, 7, 6], fillLeft);
-    poly([3, 0, 4, 7], fillRight);
-    poly([4, 5, 6, 7], fillTop);
-  }
-
-  function drawFrame(loop = true) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const rect = canvas.getBoundingClientRect();
-    const w = Math.max(260, Math.round(rect.width || 500));
-    const h = Math.max(220, Math.round(rect.height || 250));
-    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    const style = getComputedStyle(document.documentElement);
-    const ink = style.getPropertyValue('--ink').trim() || '#171614';
-    const accent = style.getPropertyValue('--accent').trim() || '#1E3BA5';
-    const okCol = style.getPropertyValue('--ok').trim() || '#1F6F54';
-    const warnCol = style.getPropertyValue('--warn').trim() || '#A66318';
-    const dangerCol = style.getPropertyValue('--danger').trim() || '#B53D29';
-    const surface = style.getPropertyValue('--surface').trim() || '#EFECE4';
-    const surfaceStrong = style.getPropertyValue('--surface-strong').trim() || '#E6E1D6';
-    const lineCol = style.getPropertyValue('--line-strong').trim() || 'rgba(0,0,0,0.22)';
-
-    const reduced = prefersReducedMotion();
-    if (!dragging && !reduced) {
-      az += velAz;
-      el = Math.max(0.15, Math.min(1.15, el + velEl));
-      velAz *= 0.9;
-      velEl *= 0.9;
-      if (Math.abs(velAz) < 0.0004) velAz = 0;
-      if (Math.abs(velEl) < 0.0004) velEl = 0;
-    }
-    const targetExp = exploded ? 1 : 0;
-    explodeFactor = reduced ? targetExp : explodeFactor + (targetExp - explodeFactor) * 0.14;
-    if (!reduced) tick += 0.032;
-
-    const params = getParams ? getParams() : { flowNorm: 0.55, heatNorm: 0.5, tone: 'ok' };
-    const cx = w * 0.46;
-    const cy = h * 0.62;
-    const sc = Math.min(w, h) * 0.25;
-    const spread = explodeFactor * 0.55;
-
-    ctx.strokeStyle = lineCol;
-    ctx.globalAlpha = 0.22;
-    for (let g = -2; g <= 2; g++) {
-      const a = proj(g * 0.7, -0.9, -1.4, cx, cy, sc);
-      const b = proj(g * 0.7, -0.9, 1.4, cx, cy, sc);
-      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
-      const c = proj(-1.4, -0.9, g * 0.7, cx, cy, sc);
-      const d = proj(1.4, -0.9, g * 0.7, cx, cy, sc);
-      ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-
-    const fluidCol = params.tone === 'danger' ? dangerCol : params.tone === 'warn' ? warnCol : okCol;
-
-    drawBox(cx, cy, sc, 0, -0.82 - spread * 0.4, 0, 1.45, 0.32, 1.15, surface, surfaceStrong, surface, lineCol);
-    const fillH = 0.14 + 0.12 * Math.min(1, Math.max(0.15, params.flowNorm ?? 0.55));
-    drawBox(cx, cy, sc, 0, -0.78 - spread * 0.4, 0, 0.95, fillH, 0.75, fluidCol, fluidCol, fluidCol, lineCol);
-    drawBox(cx, cy, sc, 0, -0.15, 0, 1.25, 0.36, 1.0, surfaceStrong, surface, surfaceStrong, accent);
-    const heatTint = (params.heatNorm ?? 0.5) > 0.7 ? dangerCol : accent;
-    drawBox(cx, cy, sc, 0, 0.42 + spread * 0.85, 0, 1.35, 0.42, 1.05, surface, surfaceStrong, surface, heatTint);
-
-    const speed = Math.max(0.35, Math.min(2.1, 1.55 - (params.flowNorm ?? 0.5)));
-    ctx.fillStyle = fluidCol;
-    for (let i = 0; i < 6; i++) {
-      const phase = (tick * speed + i / 6) % 1;
-      const py = 0.42 + spread * 0.85 - phase * (1.1 + spread * 1.15);
-      const px = Math.sin(i * 1.9) * 0.16;
-      const pz = Math.cos(i * 1.4) * 0.14;
-      const p = proj(px, py, pz, cx, cy, sc);
-      ctx.beginPath();
-      ctx.arc(p[0], p[1], 3.1, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
-    const labels = [
-      { y: 0.65 + spread * 0.85, text: params.topLabel || '热压输入舱' },
-      { y: 0.05, text: params.midLabel || '核心阻力层' },
-      { y: -0.62 - spread * 0.4, text: params.botLabel || '稳态输出舱' },
-    ];
-    labels.forEach((lb) => {
-      const p0 = proj(0.72, lb.y, 0, cx, cy, sc);
-      const lx = Math.min(w - 92, p0[0] + 22);
-      ctx.strokeStyle = lineCol;
-      ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(lx - 4, p0[1]); ctx.stroke();
-      ctx.fillStyle = ink;
-      ctx.fillText(lb.text, lx, p0[1] + 4);
-    });
-
-    if (loop && inViewport && !document.hidden && !reduced) {
-      rafId = requestAnimationFrame(() => drawFrame(true));
-    } else {
-      rafId = null;
-    }
-  }
-
-  function ensureLoop() {
-    if (prefersReducedMotion()) {
-      drawFrame(false);
-      return;
-    }
-    if (!rafId && inViewport && !document.hidden) {
-      rafId = requestAnimationFrame(() => drawFrame(true));
-    }
-  }
-
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver((entries) => {
-      inViewport = entries[0]?.isIntersecting ?? true;
-      if (inViewport) ensureLoop();
-      else if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    }, { threshold: 0.05 });
-    io.observe(canvas);
-  }
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && inViewport) ensureLoop();
-    else if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-  });
-
-  drawFrame(false);
-  ensureLoop();
-  return { redraw: () => drawFrame(false) };
-}
+/* --- 6. Zero-CDN 3D Engine Provided by iso3d.js (mount3DScene) --- */
 
 /* --- 7. Causal Sandbox Solver (Interruptible Chapter Tween + 0ms Manual Drag) --- */
 document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
@@ -1106,13 +1072,23 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
     }
 
     if (cfg.scene3d) {
-      const flowVal = env[cfg.scene3d.bindFlow] ?? 28;
-      const heatVal = env[cfg.scene3d.bindHeat] ?? 93;
-      latestState.flowNorm = Math.max(0.05, Math.min(1, flowVal / 55));
-      latestState.heatNorm = Math.max(0.05, Math.min(1, (heatVal - 84) / 16));
-      latestState.topLabel = `${cfg.scene3d.topLabel || '热压输入'} · ${heatVal}`;
-      latestState.midLabel = cfg.scene3d.midLabel || '核心阻力层';
-      latestState.botLabel = `${cfg.scene3d.botLabel || '稳态输出'} · ${flowVal}`;
+      const flowKey = cfg.scene3d.bindFlow || 'time';
+      const heatKey = cfg.scene3d.bindHeat || 'temp';
+      const flowVal = env[flowKey] ?? env.time ?? 28;
+      const heatVal = env[heatKey] ?? env.temp ?? 93;
+      const unitOf = (k) =>
+        (readouts.find((r) => r.id === k)?.unit || controls.find((c) => c.id === k)?.unit || '');
+      const heatUnit = unitOf(heatKey);
+      const flowUnit = unitOf(flowKey);
+      Object.assign(latestState, env, {
+        preset: cfg.scene3d.preset || 'espresso-machine',
+        flow: flowVal,
+        flowNorm: Math.max(0.05, Math.min(1, flowVal / 55)),
+        heatNorm: Math.max(0.05, Math.min(1, (heatVal - 84) / 16)),
+        topLabel: `${cfg.scene3d.topLabel || '热压输入'} · ${heatVal}${heatUnit}`,
+        midLabel: cfg.scene3d.midLabel || '核心阻力层',
+        botLabel: `${cfg.scene3d.botLabel || '稳态输出'} · ${flowVal}${flowUnit}`,
+      });
       if (prefersReducedMotion()) sceneHandle?.redraw();
     }
 

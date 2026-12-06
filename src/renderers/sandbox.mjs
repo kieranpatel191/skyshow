@@ -63,16 +63,20 @@ export function renderSandbox(block) {
     })
     .join('');
 
+  const preset = block.scene3d?.preset || 'espresso-machine';
+  const supportsPull = preset === 'espresso-machine' || preset === 'cutaway-machine';
   const scene3dHtml = block.scene3d
-    ? `<div class="sky-3d-stage" data-scene3d-wrap>
+    ? `<div class="sky-3d-stage" data-scene3d-wrap data-scene-preset="${escHtml(preset)}">
         <div class="sky-3d-head">
           <span>${escHtml(block.scene3d.title || '3D 交互剖面')}</span>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="sky-btn" data-3d-cutaway style="padding:2px 8px;font-size:11px;">剖面展开</button>
-            <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-3d-reset style="padding:2px 8px;font-size:11px;">归位</button>
+          <div style="display:flex;gap:6px;align-items:center;">
+            ${supportsPull ? '<button type="button" class="sky-btn sky-btn-primary" data-3d-pull style="padding:3px 10px;font-size:11.5px;">萃一杯</button>' : ''}
+            <button type="button" class="sky-btn" data-3d-cutaway style="padding:3px 8px;font-size:11px;">剖面展开</button>
+            <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-3d-reset style="padding:3px 8px;font-size:11px;">归位</button>
           </div>
         </div>
-        <canvas class="sky-3d-canvas" data-scene3d-canvas width="520" height="260" aria-label="${escHtml(block.scene3d.title || '3D 交互剖面')}"></canvas>
+        <canvas class="sky-3d-canvas" data-scene3d-canvas width="540" height="295" aria-label="${escHtml(block.scene3d.title || '3D 交互剖面')}"></canvas>
+        ${supportsPull ? '<div class="sky-tally-strip" data-3d-tally></div>' : ''}
       </div>`
     : '';
 
@@ -128,7 +132,7 @@ export function renderScene3dStandalone(block) {
         ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
       </div>
     </div>
-    <div class="sky-3d-stage" data-standalone-3d="${escHtml(block.id)}" data-scene3d-json="${payload}">
+    <div class="sky-3d-stage" data-standalone-3d="${escHtml(block.id)}" data-scene-preset="${escHtml(block.preset || 'cutaway-machine')}" data-scene3d-json="${payload}">
       <div class="sky-3d-head">
         <span>${escHtml(block.title || '3D 交互剖面')}</span>
         <div style="display:flex;gap:6px;">

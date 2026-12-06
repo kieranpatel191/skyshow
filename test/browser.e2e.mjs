@@ -56,7 +56,8 @@ async function main() {
       const audit = await auditHtmlPage(`${studio.url}/works/${id}.html`, {
         screenshotDir: SHOTS_DIR,
         name: id,
-        captureMobile: id === '01-skyshow-explainer' || id === '04-espresso-causal-lab',
+        fullPage: ['02-payment-architecture', '03-feature-decision-plan', '04-espresso-causal-lab', '06-tcp-protocol-deepdive'].includes(id),
+        captureMobile: id === '01-skyshow-explainer' || id === '04-espresso-causal-lab' || id === '06-tcp-protocol-deepdive',
       });
       assert.equal(audit.available, true, 'Expected local Chrome for L3 audit');
       assert.equal(audit.ok, true, `L3 Audit failed for ${id}: ${JSON.stringify(audit)}`);
@@ -83,15 +84,15 @@ async function main() {
 
     // Also audit self-scanned SkyShow repo architecture
     const scanned = scanCodebase(ROOT);
-    const selfCompiled = compileManuscript(scanned.manuscript, { workId: '06-skyshow-self-arch' });
-    const selfPath = path.join(distDir, '06-skyshow-self-arch.html');
+    const selfCompiled = compileManuscript(scanned.manuscript, { workId: '07-skyshow-self-arch' });
+    const selfPath = path.join(distDir, '07-skyshow-self-arch.html');
     fs.writeFileSync(selfPath, selfCompiled.html, 'utf8');
-    const selfAudit = await auditHtmlPage(`${studio.url}/works/06-skyshow-self-arch.html`, {
+    const selfAudit = await auditHtmlPage(`${studio.url}/works/07-skyshow-self-arch.html`, {
       screenshotDir: SHOTS_DIR,
-      name: '06-skyshow-self-arch',
+      name: '07-skyshow-self-arch',
     });
     assert.equal(selfAudit.ok, true, `Self-arch L3 audit failed: ${JSON.stringify(selfAudit)}`);
-    results.push({ id: '06-skyshow-self-arch', ok: selfAudit.ok, desktopOverflow: selfAudit.desktop.overflow, mobileOverflow: selfAudit.mobile.overflow });
+    results.push({ id: '07-skyshow-self-arch', ok: selfAudit.ok, desktopOverflow: selfAudit.desktop.overflow, mobileOverflow: selfAudit.mobile.overflow });
 
     // Audit Studio Workbench UI + ZERO-button instant auto-save + reduced-motion + Respond bridge
     const studioCheck = await withHeadlessChrome(async ({ send, evalJs, navigate, setViewport, screenshot }) => {
@@ -187,18 +188,47 @@ async function main() {
         return { ok: true, head, bytes: buf.byteLength, pptxOk: pRes.ok && pBytes[0] === 0x50 && pBytes[1] === 0x4b, pptxBytes: pBuf.byteLength };
       })()`);
 
-      // Verify 3-state Plan Tree depth pill (overview | standard | all) + interactive Mockup tab switch
+      // Verify 3-state Plan Tree depth pill + Call-Stack Jump + Diff Code + Composer Mockup tabs
       await navigate(`${studio.url}/works/03-feature-decision-plan.html`);
       const planPill = await evalJs(`(() => {
         const root = document.querySelector('[data-plan-root]');
         document.querySelector('[data-plan-depth="overview"]')?.click();
         const ovCollapsed = root.querySelectorAll('.sky-claim[data-depth="1"].is-collapsed').length;
+        // Test call-stack jump auto-expanding collapsed claim!
+        const jumpBtn = document.querySelector('[data-call-jump="server/scheduled/worker.ts:41"]');
+        jumpBtn?.click();
+        const jumpedTarget = document.querySelector('[data-claim-at="server/scheduled/worker.ts:41"]');
+        const jumpExpanded = Boolean(jumpedTarget && !jumpedTarget.classList.contains('is-collapsed'));
         document.querySelector('[data-plan-depth="all"]')?.click();
         const allCollapsed = root.querySelectorAll('.sky-claim.is-collapsed').length;
-        // Click 2nd mockup tab
         document.querySelector('[data-mock-tab="1"]')?.click();
         const mockPaneActive = document.querySelector('[data-mock-pane="1"]')?.classList.contains('is-active');
-        return { ovCollapsed, allCollapsed, mockPaneActive };
+        const diffLines = document.querySelectorAll('.sky-code-line[data-diff="add"]').length;
+        return { ovCollapsed, allCollapsed, mockPaneActive, jumpExpanded, diffLines };
+      })()`);
+
+      // Verify v1.0 TCP 12-col Bento side-by-side layout & Payment A->B Route Probe
+      await navigate(`${studio.url}/works/06-tcp-protocol-deepdive.html`);
+      const bentoCheck = await evalJs(`(() => {
+        const secA = document.querySelector('#sec_tcp_handshake')?.getBoundingClientRect();
+        const secB = document.querySelector('#sec_why_three')?.getBoundingClientRect();
+        const sideBySide = Boolean(secA && secB && Math.abs(secA.top - secB.top) < 24 && secB.left >= secA.right - 2);
+        // Test A->B Route Probe on TCP state-machine
+        const fsmWrap = document.querySelector('[data-topology="tcp_fsm"]');
+        fsmWrap?.querySelector('[data-topo-probe]')?.click();
+        fsmWrap?.querySelector('[data-node-id="closed"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        fsmWrap?.querySelector('[data-node-id="time_wait"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const probeText = fsmWrap?.querySelector('[data-topo-inspector]')?.textContent || '';
+        return { sideBySide, probeOk: probeText.includes('最短路径') && probeText.includes('TIME_WAIT') };
+      })()`);
+
+      // Verify Espresso Pull Shot button + industrial canvas rendering
+      await navigate(`${studio.url}/works/04-espresso-causal-lab.html`);
+      const espressoV1 = await evalJs(`(async () => {
+        const pullBtn = document.querySelector('[data-3d-pull]');
+        pullBtn?.click();
+        await new Promise(r => setTimeout(r, 150));
+        return { hasPullBtn: Boolean(pullBtn), canvasOk: document.querySelector('[data-scene3d-canvas]')?.width > 400 };
       })()`);
 
       // Emulate OS prefers-reduced-motion: reduce and verify CSS transition collapses cleanly
@@ -230,7 +260,7 @@ async function main() {
         const fb = await fetch('/api/feedback').then(r => r.json());
         return { added, removed, restored, sentCount: fb.feedback.length };
       })()`);
-      return { savedPref, tastingCheck, pdfExport, planPill, reducedMotionOk, sentStats };
+      return { savedPref, tastingCheck, pdfExport, planPill, bentoCheck, espressoV1, reducedMotionOk, sentStats };
     });
 
     assert.equal(studioCheck.savedPref.mode, 'plan', 'Studio instant auto-save failed');
@@ -255,7 +285,13 @@ async function main() {
     assert.equal(studioCheck.pdfExport.head, '%PDF-', 'Exported PDF must have valid %PDF- binary header');
     assert.equal(studioCheck.pdfExport.pptxOk, true, 'Native zero-dep editable PPTX export must produce valid PK ZIP OOXML');
     assert.equal(studioCheck.planPill.mockPaneActive, true, 'Interactive UI mockup tabs must switch cleanly');
+    assert.equal(studioCheck.planPill.jumpExpanded, true, 'Call-stack jump must auto-expand & locate matching diff claim');
+    assert.ok(studioCheck.planPill.diffLines >= 5, 'Plan tree must render syntax-highlighted diff lines');
     assert.ok(studioCheck.planPill.ovCollapsed >= 1 && studioCheck.planPill.allCollapsed === 0, '3-state plan pill must control overview/all cleanly');
+    assert.equal(studioCheck.bentoCheck.sideBySide, true, 'TCP 12-col Bento panels A (span=8) and B (span=4) must align side-by-side on desktop');
+    assert.equal(studioCheck.bentoCheck.probeOk, true, 'A->B Route Probe must trace shortest path on TCP state machine');
+    assert.equal(studioCheck.espressoV1.hasPullBtn, true, 'Espresso lab must expose interactive Pull Shot button');
+    assert.equal(studioCheck.espressoV1.canvasOk, true, 'Espresso 3D canvas must render at retina resolution');
     assert.equal(studioCheck.reducedMotionOk, true, 'prefers-reduced-motion: reduce must collapse transitions');
     assert.equal(studioCheck.sentStats.added, 1);
     assert.equal(studioCheck.sentStats.removed, 0);

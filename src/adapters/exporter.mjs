@@ -42,6 +42,16 @@ export function exportMarkdownSummary(ir) {
       if (b.question) lines.push(`问题：${b.question}`);
       for (const ch of b.chapters || []) lines.push(`- ${ch.title}：${ch.note || ''}`);
       lines.push('');
+    } else if (b.type === 'kv') {
+      if (b.title) lines.push(`## ${b.title}`);
+      for (const it of b.items || []) lines.push(`- **${it.key}**：${it.value}${it.note ? `（${it.note}）` : ''}`);
+      lines.push('');
+    } else if (b.type === 'callout') {
+      lines.push(`> **${b.title || '说明'}**：${b.markdown || ''}`, '');
+    } else if (b.type === 'tree') {
+      lines.push(`## ${b.title || '目录结构'}`);
+      for (const it of b.items || []) lines.push(`${'  '.repeat(it.depth || 0)}- \`${it.name}\`${it.note ? ` — ${it.note}` : ''}`);
+      lines.push('');
     }
   }
   return lines.join('\n');

@@ -109,11 +109,12 @@ test('Pre-flight validator blocks negative mutations (dangling edge, dup ask, ba
   assert.ok(r4.validation.errors.some((e) => e.code === 'E07_UNSAFE_PAYLOAD'));
 });
 
-test('All 5 flagship examples compile offline in <150ms with zero external CDN links', () => {
+test('All 6 flagship examples compile offline in <150ms with v1.0 power primitives and zero CDNs', () => {
   const examplesDir = path.join(ROOT, 'examples');
   const files = fs.readdirSync(examplesDir).filter((f) => f.endsWith('.skyshow.md')).sort();
-  assert.equal(files.length, 5);
+  assert.equal(files.length, 6);
 
+  const byFile = {};
   for (const f of files) {
     const src = fs.readFileSync(path.join(examplesDir, f), 'utf8');
     const res = compileManuscript(src, { workId: f.replace(/\.skyshow\.md$/, '') });
@@ -122,7 +123,19 @@ test('All 5 flagship examples compile offline in <150ms with zero external CDN l
     assert.ok(res.html.includes('<!doctype html>'));
     assert.ok(!/<script[^>]+src=["']https?:/i.test(res.html), `${f} must have zero external script CDNs`);
     assert.ok(!/<link[^>]+href=["']https?:/i.test(res.html), `${f} must have zero external stylesheet CDNs`);
+    byFile[f] = res.html;
   }
+
+  // v1.0 feature assertions across flagship works
+  assert.ok(byFile['02-payment-architecture.skyshow.md'].includes('sky-node-lid'), 'Payment arch must render cylinder DB shapes');
+  assert.ok(byFile['02-payment-architecture.skyshow.md'].includes('sky-dim-rail'), 'Payment arch must render 45-deg dimension rail');
+  assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-call-jump='), 'Plan must render interactive call-stack jump links');
+  assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-diff="add"'), 'Plan must render syntax-highlighted diff code lines');
+  assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('data-frame="composer"'), 'Plan must render realistic composer UI mockup');
+  assert.ok(byFile['03-feature-decision-plan.skyshow.md'].includes('sky-pin-badge'), 'Plan mockup must render numbered callout pins');
+  assert.ok(byFile['04-espresso-causal-lab.skyshow.md'].includes('data-3d-pull'), 'Espresso lab must include Pull Shot button');
+  assert.ok(byFile['04-espresso-causal-lab.skyshow.md'].includes('drawEspressoMachine'), 'Espresso lab must embed 3-tone industrial 3D engine');
+  assert.ok(byFile['06-tcp-protocol-deepdive.skyshow.md'].includes('sky-span-8') && byFile['06-tcp-protocol-deepdive.skyshow.md'].includes('sky-kv'), 'TCP sheet must compile 12-col Bento grid + KV specs');
 });
 
 test('Visual Ledger rotates auto register to prevent repetition, scoped taste & base64 images work', () => {
