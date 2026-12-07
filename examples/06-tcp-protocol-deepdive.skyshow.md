@@ -5,16 +5,16 @@ mode: explainer
 register: press
 theme: light
 author: 网络协议精装手记
-tags: 典藏专刊, RFC 9293, 丢包推演
+tags: RFC 9293, 丢包推演, 拥塞控制
 ---
 
 :::verdict
 lead: **TCP 的所有弯弯绕绕只为干成一件事：在会丢包、会乱序、会重复送达的不可靠 IP 网络上，给双方铺出一条像水管一样严丝合缝的双向字节流。**
-highlight: 试着点下方「⚡ 假如第 3 包 ACK 丢了？」看协议怎么自救
+highlight: 下方「三次握手」与「状态机」均支持直接注入丢包或攻击情景
 takeaways:
-  - 三次握手不是多此一举，而是双方各自确认「我发得出、你收得到，你发得出、我也收得到」的数学最少轮次
-  - 四次挥手是因为全双工各自独立关闭：收到对方的 FIN 只说明对方话说完了，自己手里可能还有半截响应没发完
-  - 主动关闭方非要在 `TIME_WAIT` 等满 2MSL（60 秒），既是为了防最后一个 ACK 丢了能重传，也是等网络里游荡的旧包彻底散干净
+  - 三次握手不是多此一举，而是双方确认「彼此收发均通畅」的数学最少轮次
+  - 四次挥手源自全双工独立关闭：收到对方的 FIN，并不代表自己手里的响应已发完
+  - 主动关闭方要在 `TIME_WAIT` 守满 2MSL（60 秒），防最后 ACK 丢失并等旧包散净
 :::
 
 :::metrics
@@ -24,7 +24,7 @@ takeaways:
 - label: TIME_WAIT 等待 | value: 2 MSL | note: Linux 默认 60 秒，防旧连接幽灵包 | tone: warn
 :::
 
-:::topology id="tcp_handshake" kind="sequence" span=8 panel="三次握手" meta="RFC 9293 §3.5 · 1 RTT" title="三次握手：两边怎么对表，才能放心开始传数据？" caption="点一下上方「试试如果」，看看第 3 个包真的在半路丢了会发生什么"
+:::topology id="tcp_handshake" kind="sequence" span=8 panel="三次握手" meta="RFC 9293 §3.5 · 1 RTT" title="三次握手：两边怎么对表，才能放心开始传数据？" caption="点下方「试试如果」，看看第 3 个包半路丢了或缩成 2 次握手会发生什么"
 nodes:
   - id: cli | label: Client 主动建连方 | role: entry
   - id: srv | label: Server 被动监听方 | role: core
@@ -41,7 +41,7 @@ scenarios:
 :::kv id="why_three" span=4 panel="轮次证明" meta="为什么不是 2 次也不是 4 次" title="一次看懂握手轮次的底线"
 - 1 次握手 | 不成立 | 发完根本不知道对面活没活着 | tone: danger
 - 2 次握手 | 会漏内存 | 滞后的旧 SYN 会让服务端白开连接 | tone: warn
-- 3 次握手 | 刚好最优 | 双向序列号与收发能力全部验闭环 | tone: ok
+- 3 次握手 | 刚好最优 | 双向序列号与收发能力全部确认到位 | tone: ok
 - 4 次握手 | 白多半趟 | 服务端完全能把 SYN 和 ACK 拼进同一包 | tone: neutral
 :::
 
@@ -90,7 +90,7 @@ steps:
 Linux 4.12 早就彻底删掉了 `tcp_tw_recycle`：在公司或运营商 NAT 共享同一个公网 IP 的环境里，不同手机的系统时间戳不一样，打开它会导致内核把正常用户的建连请求当成旧包直接丢弃。解决 `TIME_WAIT` 多，优先开长连接复用或 `tcp_tw_reuse`。
 :::
 
-:::topology id="tcp_teardown" kind="sequence" span=7 panel="四次挥手" meta="全双工独立半关闭" title="四次挥手：为什么挂电话比打电话多说一句？" caption="收到对方的 FIN 只代表「对方话说完了」，被动方手头如果还有半截响应没吐完，完全可以先回一句 ACK 再慢慢发完"
+:::topology id="tcp_teardown" kind="sequence" span=12 panel="四次挥手" meta="全双工独立半关闭" title="四次挥手：为什么挂电话比打电话多说一句？" caption="收到对方的 FIN 只代表「对方话说完了」，被动方手头如果还有半截响应没吐完，完全可以先回一句 ACK 再慢慢发完"
 nodes:
   - id: act | label: 主动关闭方 | role: entry
   - id: pas | label: 被动关闭方 | role: core
@@ -101,7 +101,7 @@ edges:
   - from: act | to: pas | verb: ACK, seq=u+1, ack=w+1 | kind: sync | note: 主动方 TIME_WAIT (2MSL) | noteOn: from
 :::
 
-:::compare span=5 panel="首部控制位" meta="抓包排障对照" title="Wireshark 里最关键的 6 个标志位"
+:::compare span=12 panel="首部控制位" meta="抓包排障对照" title="Wireshark 里最关键的 6 个标志位"
 columns: 标志位 | 一句话含义 | 抓包看到大量出现说明什么
 - `SYN` | 同步序列号，申请建连 | 突增且服务端堆满 `SYN_RCVD` → 查 SYN Flood 或回包被防火墙吞了
 - `ACK` | 确认收到对方发来的字节 | 除第 1 包外几乎包都有；只发不收多半是链路单向丢包

@@ -5,7 +5,7 @@ mode: plan
 register: atelier
 theme: light
 author: 产品与研发评审
-tags: 产品工作室, 可点写信原型, 调用链直跳 Diff
+tags: 定时发送, 产品方案, 接口评审
 ---
 
 :::verdict
@@ -60,7 +60,7 @@ server/scheduled/ | 独立定时域（不污染主链路）
   worker.ts | 15 秒 CAS 抢占扫描 + 削峰 | badge: + 新建
   quota.ts | 单人待发上限保护 | badge: + 新建
 db/migrations/ | 增量建表（不锁旧表）
-  042_scheduled.sql | 新增 scheduled_messages 表 | badge: ~ 索引
+  042_scheduled.sql | 新增定时消息队列数据表 | badge: ~ 索引
 :::
 
 :::callout span=12 tone="ok" title="零污染承诺"

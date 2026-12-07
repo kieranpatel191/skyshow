@@ -8,11 +8,11 @@ import { escHtml, renderInlineMd } from './blocks.mjs';
 
 function renderCurveChart(block) {
   const width = 760;
-  const height = 294;
+  const height = 314;
   const padL = 48;
   const padR = 24;
-  const padT = 40;
-  const padB = 54;
+  const padT = 48;
+  const padB = 62;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -37,28 +37,38 @@ function renderCurveChart(block) {
       <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.yUnit || '')}</text>`;
   });
 
-  // X-axis ticks (5 ticks)
-  const xTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => {
-    const val = Math.round(xMin + (xMax - xMin) * r);
+  // Clean human X-axis ticks (e.g., 0 / 10 / 20 / 30 / 40 / 45 instead of ugly 11 / 23 / 34)
+  const xSpan = xMax - xMin;
+  let tickVals;
+  if (xMin === 0 && xMax === 45) {
+    tickVals = [0, 10, 20, 30, 40, 45];
+  } else if (xSpan > 0 && xSpan <= 100 && xSpan % 10 === 0) {
+    const step = xSpan <= 40 ? 10 : 20;
+    tickVals = [];
+    for (let v = xMin; v <= xMax; v += step) tickVals.push(v);
+  } else {
+    tickVals = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(xMin + xSpan * r));
+  }
+  const xTicks = tickVals.map((val) => {
     const x = sx(val);
-    return `<text x="${x.toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.xUnit || '')}</text>`;
+    return `<text x="${x.toFixed(1)}" y="${(padT + plotH + 17).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.xUnit || '')}</text>`;
   });
 
-  // Optional shaded golden target zone on X axis (label cleanly placed ABOVE top 100% gridline!)
+  // Optional shaded golden target zone on X axis (20px clean air gap ABOVE 100% gridline!)
   let zoneSvg = '';
   if (block.zoneMin !== null && block.zoneMax !== null) {
     const zx1 = sx(block.zoneMin);
     const zx2 = sx(block.zoneMax);
     const zMid = (zx1 + zx2) / 2;
-    const zLabelW = Math.max(96, (block.zoneLabel || '').length * 9 + 18);
+    const zLabelW = Math.max(106, (block.zoneLabel || '').length * 9 + 20);
     zoneSvg = `<rect x="${zx1.toFixed(1)}" y="${padT}" width="${Math.max(4, zx2 - zx1).toFixed(1)}" height="${plotH}" fill="var(--ok-soft)" />
       <line x1="${zx1.toFixed(1)}" y1="${padT}" x2="${zx1.toFixed(1)}" y2="${padT + plotH}" stroke="var(--ok)" stroke-dasharray="3 3" stroke-width="1"/>
       <line x1="${zx2.toFixed(1)}" y1="${padT}" x2="${zx2.toFixed(1)}" y2="${padT + plotH}" stroke="var(--ok)" stroke-dasharray="3 3" stroke-width="1"/>
-      ${block.zoneLabel ? `<rect x="${(zMid - zLabelW / 2).toFixed(1)}" y="${(padT - 26).toFixed(1)}" width="${zLabelW.toFixed(1)}" height="19" rx="3" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="0.7"/>
-        <text x="${zMid.toFixed(1)}" y="${(padT - 13).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ok)">${escHtml(block.zoneLabel)}</text>` : ''}`;
+      ${block.zoneLabel ? `<rect x="${(zMid - zLabelW / 2).toFixed(1)}" y="8" width="${zLabelW.toFixed(1)}" height="20" rx="4" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="0.75"/>
+        <text x="${zMid.toFixed(1)}" y="21.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ok)">${escHtml(block.zoneLabel)}</text>` : ''}`;
   }
 
-  // Smooth Catmull-Rom-like quadratic SVG path per series
+  // Smooth Catmull-Rom-like quadratic SVG path per series (danger dashed for instant visual & colorblind distinction!)
   const seriesSvg = series
     .map((s) => {
       const pts = (s.points || []).map(([x, y]) => [sx(x), sy(y)]);
@@ -71,11 +81,12 @@ function renderCurveChart(block) {
         d += ` C ${cx} ${y0.toFixed(1)}, ${cx} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
       }
       const col = toneVar(s.tone);
+      const dashAttr = s.tone === 'danger' ? ' stroke-dasharray="6 3.5"' : '';
       const dots = pts
         .map(([px, py]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.8" fill="var(--canvas)" stroke="${col}" stroke-width="1.6"/>`)
         .join('');
       return `<g class="sky-chart-series">
-        <path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round"${dashAttr}/>
         ${dots}
       </g>`;
     })
@@ -84,7 +95,7 @@ function renderCurveChart(block) {
   const legend = series
     .map(
       (s) =>
-        `<span class="sky-legend-item"><span class="sky-legend-dot" style="background:${toneVar(s.tone)};"></span>${escHtml(s.label)}</span>`
+        `<span class="sky-legend-item"><span class="sky-legend-dot${s.tone === 'danger' ? ' is-dashed' : ''}" style="${s.tone === 'danger' ? `border-color:${toneVar(s.tone)};` : `background:${toneVar(s.tone)};`}"></span>${escHtml(s.label)}</span>`
     )
     .join('');
 
@@ -97,8 +108,8 @@ function renderCurveChart(block) {
     ? `<g class="sky-chart-playhead" data-chart-playhead style="opacity:0;">
         <line data-ph-line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="3 2"/>
         <g data-ph-dots></g>
-        <rect data-ph-bg x="${padL}" y="${padT + plotH + 4}" width="76" height="19" rx="4" fill="var(--accent)"/>
-        <text data-ph-lbl x="${padL + 38}" y="${padT + plotH + 17}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--accent-ink)"></text>
+        <rect data-ph-bg x="${padL}" y="${padT + plotH + 28}" width="80" height="20" rx="4" fill="var(--accent)"/>
+        <text data-ph-lbl x="${padL + 40}" y="${padT + plotH + 41.5}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--accent-ink)"></text>
       </g>`
     : '';
 
@@ -115,6 +126,7 @@ function renderCurveChart(block) {
       ${seriesSvg}
       ${playheadSvg}
     </svg>
+    ${block.bindSandbox ? '<div class="sky-chart-scrub-hint" data-chart-scrub-hint>点击或横向拖动曲线，可直接反推上方实验台参数</div>' : ''}
   </div>`;
 }
 
@@ -207,7 +219,7 @@ export function renderCases(block) {
       </div>
       <button type="button" class="sky-comment-trigger" data-comment-target="${escHtml(block.title || block.id)}">批注</button>
     </div>
-    <div class="sky-cases-grid"${targetSb ? ` data-cases-target="${escHtml(targetSb)}"` : ''}>${cards}</div>`;
+    <div class="sky-cases-grid" data-count="${(block.items || []).length}"${targetSb ? ` data-cases-target="${escHtml(targetSb)}"` : ''}>${cards}</div>`;
 }
 
 export function renderMockup(block) {
@@ -241,12 +253,14 @@ export function renderMockup(block) {
       const pin2 = (s.pins || [])[1] ? `<span class="sky-pin-inline" title="${escHtml(s.pins[1].title)}">${escHtml(s.pins[1].badge)}</span>` : '';
       const menuHtml = (s.menu || []).length
         ? `<div class="sky-mock-popover" role="menu">
-            ${pin1}
             ${s.menu
               .map(
-                (m) => `<button type="button" class="sky-mock-menu-item${m.active ? ' is-active' : ''}" data-mock-action="${escHtml(m.label)}">
+                (m, mi) => `<button type="button" class="sky-mock-menu-item${m.active ? ' is-active' : ''}" data-mock-action="${escHtml(m.label)}">
                 <span>${escHtml(m.label)}</span>
-                ${m.hint ? `<span class="sky-mock-menu-hint">${escHtml(m.hint)}</span>` : ''}
+                <span style="display:inline-flex;align-items:center;gap:6px;">
+                  ${m.hint ? `<span class="sky-mock-menu-hint">${escHtml(m.hint)}</span>` : ''}
+                  ${(m.active || (mi === 0 && !s.menu.some((x) => x.active))) && pin2 ? pin2 : ''}
+                </span>
               </button>`
               )
               .join('')}
@@ -256,7 +270,7 @@ export function renderMockup(block) {
         .map((rawAct, ai) => {
           const [label, gotoIdx] = rawAct.split('->').map((x) => x.trim());
           const gotoAttr = gotoIdx !== undefined && gotoIdx !== '' ? ` data-mock-goto="${escHtml(gotoIdx)}"` : '';
-          return `<button type="button" class="sky-btn${ai === 0 ? ' sky-btn-primary' : ''}" data-mock-action="${escHtml(label)}"${gotoAttr}>${escHtml(label)}${ai === 0 && (s.menu?.length ? pin2 : pin1) ? ` ${s.menu?.length ? pin2 : pin1}` : ''}</button>`;
+          return `<button type="button" class="sky-btn${ai === 0 ? ' sky-btn-primary' : ''}" data-mock-action="${escHtml(label)}"${gotoAttr}>${escHtml(label)}${ai === 0 && pin1 ? ` ${pin1}` : ''}</button>`;
         })
         .join('');
       const pinsHtml = (s.pins || []).length
@@ -327,7 +341,7 @@ export function renderMockup(block) {
       <div class="sky-mock-chrome">
         <span class="sky-mock-dots"><i></i><i></i><i></i></span>
         <span class="sky-mock-bar-title">${escHtml(block.windowTitle || block.title || '原型预览')}</span>
-        <span class="sky-mock-live-tag" data-mock-feedback>可点击体验</span>
+        <span class="sky-mock-live-tag" data-mock-feedback></span>
       </div>
       <div class="sky-mock-stage">${panesHtml}</div>
     </div>`;

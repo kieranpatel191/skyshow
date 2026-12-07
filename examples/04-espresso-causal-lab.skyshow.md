@@ -5,7 +5,7 @@ mode: sandbox
 register: roastery
 theme: light
 author: 咖啡萃取手记
-tags: 烘焙工坊, 联动游标, 3D 意式机
+tags: 意式浓缩, 萃取动力学, 调参指南
 ---
 
 :::verdict
@@ -18,13 +18,13 @@ takeaways:
 :::
 
 :::metrics
-- label: 理想出液时长 | value: 25–32s | note: 9 Bar 稳压下 18g 粉出 36g 液 | tone: accent
+- label: 理想出液时长 | value: 25–32s | note: 9 Bar 稳压 · 18g 粉出 36g 液 | tone: accent
 - label: 甜感萃取率 (EY) | value: 18–22% | note: 果酸干净、焦糖甜感最饱满的窗口 | tone: ok
 - label: 入口醇厚度 (TDS) | value: 8–11% | note: 决定油脂绵密度与加奶穿透力 | tone: neutral
 - label: 经典粉液比 | value: 1 : 2 | note: 新豆开袋最稳妥的基准起点 | tone: neutral
 :::
 
-:::sandbox id="espresso_lab" span=12 panel="萃取实验台" meta="实时联动下方风味曲线与症状卡" title="动手拧坏这杯浓缩，再亲手把它救回来" question="先切几个常见翻车状态对比，再拖动滑块、按右侧「萃一杯」盯着压力表与电子秤，也可以直接拖拽旋转整台机器。"
+:::sandbox id="espresso_lab" span=12 panel="萃取实验台" meta="实时联动下方风味曲线与症状卡" title="动手拧坏这杯浓缩，再亲手把它救回来" question="先切几个常见翻车状态对比，再拖动滑块或按右侧「萃一杯」观察压力表与电子秤变化。"
 controls:
   - id: grind | label: 研磨粗细 | min: 1 | max: 10 | step: 0.5 | default: 4.5 | unit: 档 | note: 数字越小粉越细，水流阻力越强
   - id: temp | label: 萃取水温 | min: 86 | max: 98 | step: 1 | default: 93 | unit: °C | note: 温度越高，尾段苦涩单宁析出越快
@@ -48,7 +48,7 @@ chapters:
   - title: 自由上手调参 | interactive: true | note: 自己拖动左侧滑块，按「萃一杯」可连续记录最近 3 杯实测结果做对比。
 scene3d:
   preset: espresso-machine
-  title: 3D 意式浓缩机（拖拽旋转机身 · 点「萃一杯」实测）
+  title: 3D 意式浓缩机
   bindFlow: flow_time
   bindHeat: temp
   bindQuality: ey
@@ -57,7 +57,7 @@ scene3d:
   botLabel: 0.1g 电子秤与浓缩杯
 :::
 
-:::chart id="extraction_curve" kind="curve" bindSandbox="espresso_lab" bindX="flow_time" span=7 panel="风味溶出动力学" meta="随上方滑块实时移动游标" title="这 28 秒里，酸、甜、苦是谁先跑出来的？" caption="拖动上方滑块时，竖直游标会跟着当前出液秒数滑动，一眼看清此刻杯子里酸甜苦的比例" xUnit="秒" yUnit="%" zone="25..32" zoneLabel="甜感截停窗 25–32s"
+:::chart id="extraction_curve" kind="curve" bindSandbox="espresso_lab" bindX="flow_time" span=7 panel="风味溶出动力学" meta="0–45 秒溶出比例" title="这 28 秒里，酸、甜、苦是谁先跑出来的？" caption="拖动上方滑块时游标会同步滑动；直接点选或横拖曲线也能反向拨动实验台" xUnit="秒" yUnit="%" zone="25..32" zoneLabel="甜感截停窗 25–32s"
 - label: 果酸（跑得最快） | tone: warn | points: 0:0, 6:48, 12:82, 20:94, 30:98, 45:100
 - label: 焦糖甜感（中段发力） | tone: ok | points: 0:0, 8:14, 16:46, 25:78, 32:90, 45:95
 - label: 苦涩单宁（后程陡增） | tone: danger | points: 0:0, 12:4, 20:14, 28:28, 36:62, 45:92
@@ -76,10 +76,10 @@ scene3d:
 :::
 
 :::cases id="defect_cases" targetSandbox="espresso_lab" span=12 panel="对症反查" meta="点一下，直接在实验台复现或救回" title="你今天喝到的那杯，更像下面哪一种？" caption="当前实验台的参数会自动点亮对应的杯型卡；你也可以点卡片上的按钮，直接让机器复现翻车或一键调回甜感区"
-- title: 尖酸稀薄 · 15 秒冲完 | metric: EY < 18% | tone: warn | symptom: 压力表爬不上去，出液发白发快、表面油脂一吹就散，喝起来像稀柠檬水。 | action: 第一动作：研磨调细 1.5–2 档，把出液时间拉回 28 秒 | preset: grind=8.5, temp=89, dose=16 | presetLabel: 复现酸水 | fixPreset: grind=4.5, temp=93, dose=18 | fixLabel: 一键救回 | match: ey < 18
+- title: 尖酸稀薄 · 15 秒冲完 | metric: EY < 18% | tone: warn | symptom: 压力表爬不上去，出液发白发快、表面油脂一吹就散，入口像稀薄柠檬水。 | action: 第一动作：研磨调细 1.5–2 档，把出液时间拉回 28 秒 | preset: grind=8.5, temp=89, dose=16 | presetLabel: 复现酸水 | fixPreset: grind=4.5, temp=93, dose=18 | fixLabel: 一键救回 | match: ey < 18
 - title: 刚好甜美平衡 · 油脂绵密 | metric: EY 18–22% | tone: ok | symptom: 压力稳在 9 Bar 绿区，像暖蜂蜜一样匀速流出，表层浮起细腻虎斑油脂。 | action: 记下今天的磨豆机刻度，换新豆前不用再动它 | preset: grind=4.5, temp=93, dose=18 | presetLabel: 切回这杯基准 | match: ey >= 18 && ey <= 22 && tds >= 8
 - title: 焦苦锁喉 · 41 秒滴漏 | metric: EY > 22% | tone: danger | symptom: 前 10 秒一滴不出，随后呈黑褐细线慢慢滴落，咽下去舌根发干发涩。 | action: 第一动作：研磨调粗 1.5 档，深烘豆把水温降到 90°C | preset: grind=1.5, temp=97, dose=21 | presetLabel: 复现焦苦 | fixPreset: grind=4.5, temp=92, dose=18 | fixLabel: 一键救回 | match: ey > 22
-- title: 不酸不苦，但喝起来偏水 | metric: TDS < 8% | tone: accent | symptom: 味道干净没杂味，但入口轻飘飘的，一倒进牛奶里咖啡味就没了。 | action: 保持研磨不动，粉量多加 1–1.5g，或提前在 32g 截停 | preset: grind=5.0, temp=92, dose=14.5 | presetLabel: 复现偏水 | fixPreset: grind=4.5, temp=93, dose=18.5 | fixLabel: 加粉提醇 | match: ey >= 18 && ey <= 22 && tds < 8
+- title: 风味干净，但口感偏薄 | metric: TDS < 8% | tone: accent | symptom: 味道干净没杂味，但入口轻飘飘的，一倒进牛奶里咖啡味就没了。 | action: 保持研磨不动，粉量多加 1–1.5g，或提前在 32g 截停 | preset: grind=5.0, temp=92, dose=14.5 | presetLabel: 复现偏水 | fixPreset: grind=4.5, temp=93, dose=18.5 | fixLabel: 加粉提醇 | match: ey >= 18 && ey <= 22 && tds < 8
 :::
 
 :::compare span=12 panel="豆种起点" meta="换豆不用从零摸索" title="拿到一袋新豆子，第一杯该怎么起手？"

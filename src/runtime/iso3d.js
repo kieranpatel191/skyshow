@@ -46,6 +46,7 @@ function mount3DScene(container, getParams) {
   const resetBtn = container.querySelector('[data-3d-reset]');
   const pullBtn = container.querySelector('[data-3d-pull]');
   const tallyEl = container.querySelector('[data-3d-tally]');
+  const hintEl = container.querySelector('[data-3d-hint]');
 
   function syncResetVisibility() {
     const modified = exploded || Math.abs(az - DEFAULT_AZ) > 0.04 || Math.abs(el - DEFAULT_EL) > 0.04;
@@ -83,6 +84,7 @@ function mount3DScene(container, getParams) {
 
   canvas.addEventListener('pointerdown', (e) => {
     dragging = true; velAz = 0; velEl = 0; lastX = e.clientX; lastY = e.clientY;
+    hintEl?.classList.add('is-dismissed');
     canvas.setPointerCapture?.(e.pointerId);
     ensureLoop();
   });
@@ -213,8 +215,15 @@ function mount3DScene(container, getParams) {
     }
     ctx.globalAlpha = 1;
 
-    // 2. Main Rear Boiler Tower
+    // 2. Main Rear Boiler Tower + Brushed-Steel Specular Chamfer Highlight
     drawIsoBox(cx, cy, sc, -0.52, -0.68, 0.0, 0.96, 1.92, 1.66, steel, pal.ink, 1.2);
+    const sheenA = proj(-0.06, -0.62, 0.83, cx, cy, sc);
+    const sheenB = proj(-0.06, 1.20, 0.83, cx, cy, sc);
+    ctx.save();
+    ctx.strokeStyle = pal.isDark ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath(); ctx.moveTo(sheenA[0], sheenA[1]); ctx.lineTo(sheenB[0], sheenB[1]); ctx.stroke();
+    ctx.restore();
     // Top Cup Warmer Rail
     drawIsoBox(cx, cy, sc, -0.52, 1.24 + sp * 0.6 + drop * 0.4, 0.0, 0.88, 0.08, 1.56, chrome, pal.ink, 1.0);
 
@@ -246,12 +255,59 @@ function mount3DScene(container, getParams) {
     const cupBaseY = scaleY + 0.14;
     // Espresso liquid cylinder inside cup
     drawIsoCyl(cx, cy, sc, 0.56, cupBaseY + 0.03, 0.06, 0.27, 0.44 * fillFrac, coffeeCol, pal.ink, 18, 0.6);
-    // Crema foam cap on top of liquid
+    // Crema foam cap on top of liquid + tiger-stripe mottling in sweet zone
+    const cremaTopY = cupBaseY + 0.03 + 0.44 * fillFrac;
     if (fillFrac > 0.15) {
-      drawIsoCyl(cx, cy, sc, 0.56, cupBaseY + 0.03 + 0.44 * fillFrac, 0.06, 0.27, 0.075, cremaCol, pal.ink, 18, 0.6);
+      drawIsoCyl(cx, cy, sc, 0.56, cremaTopY, 0.06, 0.27, 0.075, cremaCol, pal.ink, 18, 0.6);
+      if (ey >= 17 && ey <= 23 && fillFrac > 0.28) {
+        ctx.save();
+        ctx.fillStyle = coffeeCol.dark;
+        ctx.globalAlpha = 0.42;
+        for (let m = 0; m < 5; m++) {
+          const ang = m * 1.25 + 0.4;
+          const rOff = 0.08 + (m % 2) * 0.075;
+          const mp = proj(0.56 + Math.cos(ang) * rOff, cremaTopY + 0.078, 0.06 + Math.sin(ang) * rOff, cx, cy, sc);
+          ctx.beginPath();
+          ctx.ellipse(mp[0], mp[1], 3.2, 1.6, ang * 0.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
-    // Glass outer shell
+    // Glass outer shell + vertical specular sheen
     drawIsoCyl(cx, cy, sc, 0.56, cupBaseY, 0.06, 0.31, 0.52, glass, pal.ink, 20, 1.0);
+    const glTop = proj(0.75, cupBaseY + 0.47, 0.24, cx, cy, sc);
+    const glBot = proj(0.75, cupBaseY + 0.07, 0.24, cx, cy, sc);
+    ctx.save();
+    ctx.strokeStyle = pal.isDark ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(glTop[0], glTop[1]); ctx.lineTo(glBot[0], glBot[1]); ctx.stroke();
+    ctx.restore();
+    // Delicate rising steam wisps above warm cup (scales subtly with temp, paused in reduced motion)
+    if (fillFrac > 0.32 && !prefersReducedMotion()) {
+      const heatAmp = Math.max(0.45, Math.min(1.25, (temp - 84) / 11));
+      ctx.save();
+      ctx.strokeStyle = pal.isDark ? 'rgba(235,240,248,0.24)' : 'rgba(115,96,80,0.16)';
+      ctx.lineWidth = 1.25;
+      ctx.lineCap = 'round';
+      for (let st = 0; st < 3; st++) {
+        const phase = (tick * 0.38 * heatAmp + st * 0.33) % 1;
+        const basePt = proj(0.46 + st * 0.11, cupBaseY + 0.54 + phase * 0.34, 0.06, cx, cy, sc);
+        const alpha = Math.sin(phase * Math.PI) * 0.85;
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.beginPath();
+        ctx.moveTo(basePt[0], basePt[1]);
+        ctx.quadraticCurveTo(
+          basePt[0] + Math.sin(tick * 1.4 + st * 2) * 4.5,
+          basePt[1] - 7,
+          basePt[0] + Math.cos(tick * 1.1 + st) * 3.2,
+          basePt[1] - 14
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // 5. Overhanging Grouphead Housing + Live 0-15 Bar Analog Pressure Gauge!
     const headY = 0.72 + sp * 0.95 + drop * 0.5;
@@ -323,20 +379,20 @@ function mount3DScene(container, getParams) {
     ctx.fillText(bar.toFixed(1) + ' BAR', gx, gy + 21);
     ctx.restore();
 
-    // 8. Digital Scale LCD Overlay (Bottom-Left Instrument Readout — exact KPI sync!)
+    // 8. Digital Scale LCD Overlay (Warm Roasted Espresso Charcoal — harmonious on parchment & clear of floor shadow!)
     const liveGrams = (36 * shotProgress).toFixed(1);
     const liveSec = (flowT * shotProgress).toFixed(1);
     ctx.save();
-    ctx.fillStyle = pal.isDark ? '#14191F' : '#1A1D22';
-    ctx.strokeStyle = pal.line; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.roundRect?.(16, h - 54, 142, 40, 5) || ctx.rect(16, h - 54, 142, 40);
+    ctx.fillStyle = pal.isDark ? '#191412' : '#2C221D';
+    ctx.strokeStyle = pal.isDark ? 'rgba(242,232,220,0.16)' : 'rgba(60,40,28,0.22)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect?.(16, h - 50, 144, 38, 6) || ctx.rect(16, h - 50, 144, 38);
     ctx.fill(); ctx.stroke();
     ctx.font = '600 11px ui-monospace, monospace';
-    ctx.fillStyle = shotActive ? '#F5B942' : '#53D89A';
-    ctx.fillText(liveSec + 's   ' + liveGrams + 'g' + (shotActive ? ' ●' : ''), 26, h - 30);
+    ctx.fillStyle = shotActive ? '#F5C451' : '#6BE0A8';
+    ctx.fillText(liveSec + 's   ' + liveGrams + 'g' + (shotActive ? ' ●' : ''), 26, h - 29);
     ctx.font = '10px -apple-system, sans-serif';
-    ctx.fillStyle = '#9BA3AE';
-    ctx.fillText('水温 ' + temp + '°C · 粉量 ' + dose + 'g', 26, h - 18);
+    ctx.fillStyle = '#C4B5A9';
+    ctx.fillText('水温 ' + temp + '°C · 粉量 ' + dose + 'g', 26, h - 17);
     ctx.restore();
 
     // 9. Clean Architectural Callout Leaders on Right
@@ -390,11 +446,18 @@ function mount3DScene(container, getParams) {
     const sh = [proj(-1.25,-0.98,-0.9,cx,cy,sc), proj(1.3,-0.98,-0.9,cx,cy,sc), proj(1.3,-0.98,1.0,cx,cy,sc), proj(-1.25,-0.98,1.0,cx,cy,sc)];
     polyFill(sh, pal.isDark ? 'rgba(0,0,0,0.34)' : 'rgba(29,32,51,0.08)', null);
 
-    // Base plinth + NVMe Local WAL Flash Tray with front drive slots
+    // Base plinth + NVMe Local WAL Flash Tray with pulsing front activity LEDs
     drawIsoBox(cx, cy, sc, 0, -0.94 - sp * 0.35, 0, 2.0, 0.24, 1.32, chassis, pal.ink, 1.1);
     drawIsoBox(cx, cy, sc, 0, -0.68 - sp * 0.18, 0.08, 1.78, 0.24, 1.06, slate, pal.accent, 1.1);
     for (let s = -1; s <= 1; s++) {
       drawIsoBox(cx, cy, sc, s * 0.46, -0.62 - sp * 0.18, 0.62, 0.3, 0.1, 0.06, { light: pal.accent, mid: pal.accent, dark: pal.accent }, pal.ink, 0.7);
+      const ledPt = proj(s * 0.46 + 0.1, -0.57 - sp * 0.18, 0.66, cx, cy, sc);
+      const pulse = 0.45 + 0.55 * Math.abs(Math.sin(tick * 1.8 + s * 1.3));
+      ctx.save();
+      ctx.fillStyle = statusCol;
+      ctx.globalAlpha = pulse;
+      ctx.beginPath(); ctx.arc(ledPt[0], ledPt[1], 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
 
     // Elevated rear API Gateway / Circuit Breaker Bridge (positioned back at z=-0.42 so DB cylinders stay 100% visible!)
@@ -406,14 +469,19 @@ function mount3DScene(container, getParams) {
     drawIsoCyl(cx, cy, sc, -0.52, -0.36 + sp * 0.12, 0.16, 0.36, 0.86, primaryTone, pal.ink, 22, 1.15);
     drawIsoCyl(cx, cy, sc, 0.52, -0.36 + sp * 0.12, 0.16, 0.36, 0.86, chassis, pal.ink, 22, 1.15);
 
-    // Animated replication / traffic packets arcing cleanly between Primary -> Standby
-    ctx.fillStyle = statusCol;
+    // Animated replication / traffic packets with soft glow halo arcing cleanly between Primary -> Standby
     for (let i = 0; i < 6; i++) {
       const p = (tick * 0.8 + i / 6) % 1;
       const px = -0.52 + p * 1.04;
       const py = 0.54 + Math.sin(p * Math.PI) * 0.22 + sp * 0.22;
       const pt = proj(px, py, 0.18, cx, cy, sc);
-      ctx.beginPath(); ctx.arc(pt[0], pt[1], 3.0, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.fillStyle = statusCol;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath(); ctx.arc(pt[0], pt[1], 6.0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(pt[0], pt[1], 2.9, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     }
 
     // Callout leaders with generous right margin

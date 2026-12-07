@@ -57,6 +57,27 @@ document.querySelectorAll('[data-seg]').forEach((seg) => {
   window.addEventListener('resize', () => syncSegmented(seg, false), { passive: true });
 });
 
+/* --- 0.5 Quiet Reading Progress Hairline (Read Mode) --- */
+const readProgressEl = document.querySelector('[data-read-progress]');
+if (readProgressEl) {
+  let rpRaf = null;
+  const syncReadProgress = () => {
+    rpRaf = null;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (maxScroll < 120 || window.scrollY < 32) {
+      readProgressEl.classList.remove('is-visible');
+      readProgressEl.style.transform = 'scaleX(0)';
+      return;
+    }
+    const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+    readProgressEl.classList.add('is-visible');
+    readProgressEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  };
+  const onScroll = () => { if (!rpRaf) rpRaf = requestAnimationFrame(syncReadProgress); };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+}
+
 /* --- 1. Appearance Popover (Visual Swatches + Dark/Light + Tweaks Lite Persistence) --- */
 const TWEAKS_KEY = `skyshow_tweaks_${META.workId || 'default'}`;
 const DEFAULT_TWEAKS = {
@@ -728,6 +749,9 @@ function updateRespondCounters() {
     card.classList.toggle('is-answered', done);
     const chip = card.querySelector('[data-ask-state]');
     if (chip) chip.textContent = done ? '已选' : '待选';
+    document.querySelectorAll(`[data-ask-jump="${id}"]`).forEach((pill) => {
+      pill.classList.toggle('is-done', done);
+    });
   });
 
   const edits = countSchemaEdits();
@@ -1029,6 +1053,29 @@ sendBtn?.addEventListener('click', async () => {
   setTimeout(() => { state.respondState = 'IDLE'; }, 500);
 });
 
+// Top Decision Jump Pills auto-expand any collapsed parent claim before scrolling
+document.querySelectorAll('[data-ask-jump]').forEach((pill) => {
+  pill.addEventListener('click', (e) => {
+    const id = pill.dataset.askJump;
+    const target = document.getElementById(`ask_${id}`);
+    if (!target) return;
+    e.preventDefault();
+    let cur = target.parentElement;
+    while (cur) {
+      if (cur.classList?.contains('sky-claim') && cur.classList.contains('is-collapsed')) {
+        cur.classList.remove('is-collapsed');
+        const tgl = cur.querySelector(':scope > .sky-claim-head [data-claim-toggle]');
+        if (tgl) tgl.setAttribute('aria-expanded', 'true');
+      }
+      cur = cur.parentElement;
+    }
+    target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+    target.classList.remove('is-jump-flash');
+    void target.offsetWidth;
+    target.classList.add('is-jump-flash');
+  });
+});
+
 updateRespondCounters();
 
 /* --- 6. Zero-CDN 3D Engine Provided by iso3d.js (mount3DScene) --- */
@@ -1073,7 +1120,7 @@ function syncCrossBlockResonance(sbId, env) {
       const dotsG = ph.querySelector('[data-ph-dots]');
       line?.setAttribute('x1', px.toFixed(1));
       line?.setAttribute('x2', px.toFixed(1));
-      const pillW = 76;
+      const pillW = 80;
       const pillX = Math.max(meta.padL, Math.min(meta.width - meta.padR - pillW, px - pillW / 2));
       bg?.setAttribute('x', pillX.toFixed(1));
       bg?.setAttribute('width', String(pillW));
@@ -1149,6 +1196,12 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
       const val = Number(raw.toFixed(decimals));
       env[c.id] = val;
       if (inp && overrideValues && c.id in overrideValues) inp.value = String(val);
+      if (inp) {
+        const minV = Number(c.min ?? 0);
+        const maxV = Number(c.max ?? 100);
+        const pct = ((val - minV) / Math.max(1e-6, maxV - minV)) * 100;
+        inp.style.setProperty('--pct', `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`);
+      }
       const lbl = wrap.querySelector(`[data-sb-val="${c.id}"]`);
       if (lbl) lbl.textContent = String(val);
     }
@@ -1204,13 +1257,16 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
         (readouts.find((r) => r.id === k)?.unit || controls.find((c) => c.id === k)?.unit || '');
       const heatUnit = unitOf(heatKey);
       const flowUnit = unitOf(flowKey);
+      const midStatus = latestState.tone === 'ok' ? '同步稳态' : latestState.tone === 'warn' ? '切主偏慢' : '抖动告警';
+      const midBase = cfg.scene3d.midLabel || '核心阻力层';
+      const midFormatted = (cfg.scene3d.preset === 'server-rack' && !midBase.includes('·')) ? `${midBase} · ${midStatus}` : midBase;
       Object.assign(latestState, env, {
         preset: cfg.scene3d.preset || 'espresso-machine',
         flow: flowVal,
         flowNorm: Math.max(0.05, Math.min(1, flowVal / 55)),
         heatNorm: Math.max(0.05, Math.min(1, (heatVal - 84) / 16)),
         topLabel: `${cfg.scene3d.topLabel || '热压输入'} · ${heatVal}${heatUnit}`,
-        midLabel: cfg.scene3d.midLabel || '核心阻力层',
+        midLabel: midFormatted,
         botLabel: `${cfg.scene3d.botLabel || '稳态输出'} · ${flowVal}${flowUnit}`,
       });
       if (prefersReducedMotion()) sceneHandle?.redraw();
@@ -1270,14 +1326,122 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
     });
   });
 
+  function evalWithOverrides(overrides) {
+    const testEnv = {};
+    for (const c of controls) {
+      const inp = wrap.querySelector(`[data-sb-ctrl="${c.id}"]`);
+      testEnv[c.id] = c.id in overrides
+        ? overrides[c.id]
+        : (inp ? Number(inp.value) : Number(c.default ?? c.min ?? 0));
+    }
+    for (const f of formulas) {
+      testEnv[f.id] = skyEvalExpr(f.expr, testEnv);
+    }
+    return testEnv;
+  }
+
+  function scrubOutputTo(outputId, targetX) {
+    cancelTween();
+    // Case 1: outputId is directly a slider control
+    const direct = controls.find((c) => c.id === outputId);
+    if (direct) {
+      const step = Number(direct.step || 1);
+      const snapped = Math.round(targetX / step) * step;
+      const clamped = Math.max(Number(direct.min), Math.min(Number(direct.max), snapped));
+      solve({ [direct.id]: clamped });
+      return { ctrl: direct, val: clamped, actual: clamped };
+    }
+    // Case 2: inverse-solve primary driving control across discrete steps
+    let bestCtrl = null;
+    let bestSpan = 0;
+    for (const c of controls) {
+      const loVal = evalWithOverrides({ [c.id]: Number(c.min) })[outputId];
+      const hiVal = evalWithOverrides({ [c.id]: Number(c.max) })[outputId];
+      if (typeof loVal === 'number' && typeof hiVal === 'number') {
+        const span = Math.abs(hiVal - loVal);
+        if (span > bestSpan) {
+          bestSpan = span;
+          bestCtrl = c;
+        }
+      }
+    }
+    if (!bestCtrl || bestSpan < 1e-4) return null;
+    const cMin = Number(bestCtrl.min);
+    const cMax = Number(bestCtrl.max);
+    const cStep = Math.max(1e-4, Number(bestCtrl.step || 1));
+    const count = Math.min(240, Math.max(2, Math.round((cMax - cMin) / cStep)));
+    let chosenVal = cMin;
+    let chosenActual = targetX;
+    let bestErr = Infinity;
+    for (let i = 0; i <= count; i++) {
+      const cand = Math.min(cMax, cMin + i * cStep);
+      const out = evalWithOverrides({ [bestCtrl.id]: cand })[outputId];
+      const err = Math.abs(out - targetX);
+      if (err < bestErr) {
+        bestErr = err;
+        chosenVal = cand;
+        chosenActual = out;
+      }
+    }
+    solve({ [bestCtrl.id]: chosenVal });
+    return { ctrl: bestCtrl, val: chosenVal, actual: chosenActual };
+  }
+
   solve();
   const s3 = wrap.querySelector('[data-scene3d-wrap]');
   if (s3) sceneHandle = mount3DScene(s3, () => latestState);
   sandboxControllers.set(cfg.id || 'sandbox', {
     wrap,
     tweenToTargets,
+    scrubOutputTo,
     pullShot: () => wrap.querySelector('[data-3d-pull]')?.click(),
   });
+});
+
+// Bidirectional Living Resonance: clicking or dragging directly along a linked Curve Chart inverse-dials the Sandbox & 3D machine!
+document.querySelectorAll('[data-chart-bind]').forEach((wrap) => {
+  const sbId = wrap.dataset.chartBind;
+  const bindX = wrap.dataset.chartBindX || 'flow_time';
+  const svg = wrap.querySelector('.sky-chart-svg');
+  const hintEl = wrap.querySelector('[data-chart-scrub-hint]');
+  let meta;
+  try { meta = JSON.parse(wrap.dataset.chartMeta || '{}'); } catch { return; }
+  if (!svg || !meta.width) return;
+  let scrubbing = false;
+
+  const scrubAtClientX = (clientX) => {
+    const ctrl = sandboxControllers.get(sbId);
+    if (!ctrl || !ctrl.scrubOutputTo) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const svgX = ((clientX - rect.left) / rect.width) * meta.width;
+    const plotW = Math.max(1, meta.width - meta.padL - meta.padR);
+    const ratio = Math.max(0, Math.min(1, (svgX - meta.padL) / plotW));
+    const targetX = meta.xMin + ratio * (meta.xMax - meta.xMin);
+    const res = ctrl.scrubOutputTo(bindX, targetX);
+    if (res && hintEl) {
+      const dec = String(res.ctrl.step || 1).includes('.') ? String(res.ctrl.step).split('.')[1].length : 0;
+      hintEl.textContent = `已联动反推 · ${res.ctrl.label} ${Number(res.val).toFixed(dec)}${res.ctrl.unit || ''} → ${res.actual}${meta.xUnit || ''}`;
+    }
+  };
+
+  svg.addEventListener('pointerdown', (e) => {
+    scrubbing = true;
+    wrap.classList.add('is-scrubbing');
+    svg.setPointerCapture?.(e.pointerId);
+    scrubAtClientX(e.clientX);
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!scrubbing) return;
+    scrubAtClientX(e.clientX);
+  });
+  const endScrub = () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    wrap.classList.remove('is-scrubbing');
+  };
+  svg.addEventListener('pointerup', endScrub);
+  svg.addEventListener('pointercancel', endScrub);
 });
 
 // Reverse Resonance: clicking a symptom/defect card dials the sandbox live & pulls a shot!

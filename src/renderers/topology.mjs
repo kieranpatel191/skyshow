@@ -102,9 +102,9 @@ function layoutTopology(block) {
     const layers = Array.from({ length: maxRank + 1 }, () => []);
     for (const n of nodes) layers[rankMap.get(n.id)].push(n);
     const maxCols = Math.max(1, ...layers.map((l) => l.length));
-    const smGapX = 148;
-    const smGapY = 64;
-    width = Math.max(820, 120 + maxCols * nodeW + (maxCols - 1) * smGapX + 80);
+    const smGapX = 160;
+    const smGapY = 74;
+    width = Math.max(900, 140 + maxCols * nodeW + (maxCols - 1) * smGapX + 120);
     height = 38 + layers.length * nodeH + (layers.length - 1) * smGapY + 38;
     layers.forEach((layer, ri) => {
       const rowW = layer.length * nodeW + (layer.length - 1) * smGapX;
@@ -212,7 +212,14 @@ function buildEdgePath(block, edge, idx, pos, pairCounts, canvasWidth = 840) {
     const pillY = spanLayers > 130 ? (down ? y1 + 22 : y1 - 22) : midY;
     const pillX = spanLayers > 130 ? (x1 * 0.72 + x2 * 0.28) : ((x1 + x2) / 2 + curveOffset);
     const d = `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
-    return { d, mx: pillX, my: pillY };
+    const isStraightVertical = block.kind === 'state-machine' && Math.abs(x1 - x2) < 12;
+    return {
+      d,
+      mx: pillX,
+      my: pillY,
+      verticalShaftX: isStraightVertical ? x1 : null,
+      sideDir: isStraightVertical ? (x1 < canvasWidth / 2 ? -1 : 1) : 0,
+    };
   } else {
     const right = dx >= 0;
     const x1 = right ? a.x + a.w : a.x;
@@ -262,8 +269,8 @@ function renderSemanticNodeShape(n, p) {
     return `<rect class="sky-node-box" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="20"/>`;
   }
   if (role === 'security' || role === 'fsm') {
-    // Architectural chamfered octagon control/circuit node
-    const c = 10;
+    // Unmistakable architectural 45° chamfered octagon control/circuit node
+    const c = 16;
     const pts = [
       `${p.x + c},${p.y}`, `${p.x + p.w - c},${p.y}`,
       `${p.x + p.w},${p.y + c}`, `${p.x + p.w},${p.y + p.h - c}`,
@@ -313,9 +320,12 @@ export function renderTopology(block) {
       let visW = 0;
       for (const ch of verb) visW += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 11.2 : 6.4;
       const pillW = Math.max(40, Math.round(visW + 14));
+      const pillCx = geom.sideDir
+        ? Math.max(pillW / 2 + 10, Math.min(width - pillW / 2 - 10, geom.verticalShaftX + geom.sideDir * (pillW / 2 + 12)))
+        : geom.mx;
       const pill = verb
-        ? `<rect class="sky-edge-pill" x="${(geom.mx - pillW / 2).toFixed(1)}" y="${(geom.my - 10).toFixed(1)}" width="${pillW.toFixed(1)}" height="19" rx="3"/>
-           <text class="sky-edge-text" x="${geom.mx.toFixed(1)}" y="${(geom.my + 3).toFixed(1)}" text-anchor="middle">${escHtml(verb)}</text>`
+        ? `<rect class="sky-edge-pill" x="${(pillCx - pillW / 2).toFixed(1)}" y="${(geom.my - 10).toFixed(1)}" width="${pillW.toFixed(1)}" height="19" rx="3"/>
+           <text class="sky-edge-text" x="${pillCx.toFixed(1)}" y="${(geom.my + 3).toFixed(1)}" text-anchor="middle">${escHtml(verb)}</text>`
         : '';
       // Optional architectural note chip on sequence diagram (supports noteOn: from|to|<actorId> + true CJK width!)
       const seqNote =
@@ -376,11 +386,12 @@ export function renderTopology(block) {
   }
 
   const steps = block.steps || [];
+  const isSequence = block.kind === 'sequence';
   const camTools = `<div style="display:flex;align-items:center;gap:4px;">
     <button type="button" class="sky-btn sky-btn-ghost" data-topo-zoom="-1" title="缩小" style="padding:3px 7px;">−</button>
     <button type="button" class="sky-btn sky-btn-ghost" data-topo-zoom="0" title="适应画布" style="padding:3px 7px;font-size:11px;" data-topo-zoom-lbl>100%</button>
     <button type="button" class="sky-btn sky-btn-ghost" data-topo-zoom="1" title="放大" style="padding:3px 7px;">+</button>
-    <button type="button" class="sky-btn sky-btn-ghost" data-topo-probe aria-pressed="false" title="点两个节点追踪最短路径" style="padding:3px 8px;font-size:11.5px;">路径探针</button>
+    ${isSequence ? '' : '<button type="button" class="sky-btn sky-btn-ghost" data-topo-probe aria-pressed="false" title="点两个节点追踪最短路径" style="padding:3px 8px;font-size:11.5px;">路径探针</button>'}
   </div>`;
 
   const stepBar = steps.length
@@ -402,7 +413,7 @@ export function renderTopology(block) {
         ${camTools}
       </div>`
     : `<div class="sky-topo-bar">
-        <span style="font-size:12.5px;color:var(--muted);">轻点节点聚焦上下游链路</span>
+        <span style="font-size:12px;color:var(--muted);">${isSequence ? '点击参与方可高亮对应收发消息' : '轻点节点聚焦上下游链路'}</span>
         <div style="display:flex;align-items:center;gap:8px;">
           <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-topo-reset>显示全景</button>
           ${camTools}

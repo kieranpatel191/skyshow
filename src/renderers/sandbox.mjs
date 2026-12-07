@@ -75,7 +75,8 @@ export function renderSandbox(block) {
             <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-3d-reset style="padding:3px 8px;font-size:11px;">归位</button>
           </div>
         </div>
-        <canvas class="sky-3d-canvas" data-scene3d-canvas width="540" height="295" aria-label="${escHtml(block.scene3d.title || '3D 交互剖面')}"></canvas>
+        <canvas class="sky-3d-canvas" data-scene3d-canvas width="540" height="300" aria-label="${escHtml(block.scene3d.title || '3D 交互剖面')}"></canvas>
+        <span class="sky-3d-hint" data-3d-hint aria-hidden="true">拖拽旋转 3D 视图</span>
         ${supportsPull ? '<div class="sky-tally-strip" data-3d-tally></div>' : ''}
       </div>`
     : '';

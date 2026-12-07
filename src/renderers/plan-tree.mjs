@@ -92,12 +92,35 @@ function renderClaim(claim, depth, pathPrefix) {
   </div>`;
 }
 
+function collectPlanAsks(claims, out = []) {
+  for (const c of claims || []) {
+    for (const a of c.asks || []) out.push(a);
+    collectPlanAsks(c.children || [], out);
+  }
+  return out;
+}
+
 export function renderPlanTree(block) {
   const whyHtml = block.why
     ? `<details class="sky-plan-why" open>
         <summary>背景与诉求${block.files ? ` · ${escHtml(block.files)}` : ''}</summary>
         <p style="margin:8px 0 0;">${renderInlineMd(block.why)}</p>
       </details>`
+    : '';
+
+  const asks = collectPlanAsks(block.claims || []);
+  const askJumpHtml = asks.length
+    ? `<div class="sky-plan-asks-bar" role="navigation" aria-label="待拍板快捷跳转">
+        <span class="sky-plan-asks-lbl">待拍板 ${asks.length} 项</span>
+        <div class="sky-plan-asks-pills">
+          ${asks
+            .map(
+              (a, idx) =>
+                `<a href="#ask_${escHtml(a.id)}" class="sky-plan-ask-pill" data-ask-jump="${escHtml(a.id)}">${idx + 1}. ${escHtml((a.prompt || a.title || a.id).replace(/[？?].*$/, '').slice(0, 18))}</a>`
+            )
+            .join('')}
+        </div>
+      </div>`
     : '';
 
   const claimsHtml = (block.claims || []).map((c, i) => renderClaim(c, 0, `${block.id}_${i}`)).join('');
@@ -115,6 +138,7 @@ export function renderPlanTree(block) {
     </div>
     <div data-plan-root="${escHtml(block.id)}">
       ${whyHtml}
+      ${askJumpHtml}
       ${claimsHtml}
     </div>`;
 }

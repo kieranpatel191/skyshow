@@ -117,10 +117,12 @@ function buildMainContentHtml(ir, baseDir) {
   const layout = ir.style.layout || 'monograph';
   const blocks = ir.blocks || [];
   const metaBits = [];
-  if (ir.meta.author) metaBits.push(escHtml(ir.meta.author));
-  if (ir.meta.createdAt) metaBits.push(escHtml(ir.meta.createdAt));
-  if (MODE_META[ir.style.mode]) metaBits.push(escHtml(MODE_META[ir.style.mode].short));
-  if (ir.meta.tags?.length) metaBits.push(ir.meta.tags.map(escHtml).join(' · '));
+  if (ir.meta.author) metaBits.push(`<span class="sky-meta-item">${escHtml(ir.meta.author)}</span>`);
+  if (ir.meta.createdAt) metaBits.push(`<span class="sky-meta-item">${escHtml(ir.meta.createdAt)}</span>`);
+  if (MODE_META[ir.style.mode]) metaBits.push(`<span class="sky-meta-item">${escHtml(MODE_META[ir.style.mode].short)}</span>`);
+  if (ir.meta.tags?.length) {
+    for (const t of ir.meta.tags) metaBits.push(`<span class="sky-meta-item">${escHtml(t)}</span>`);
+  }
 
   const renderSec = (b, idx, extraClass = '') => {
     const anchorId = `sec_${escHtml(b.id || idx + 1)}`;
@@ -152,8 +154,8 @@ function buildMainContentHtml(ir, baseDir) {
     const tocHtml = stageEntries.length >= 2
       ? `<nav class="sky-broadsheet-toc" aria-label="章节导航">${stageEntries
           .map(
-            ({ b, i }, n) =>
-              `<a href="#sec_${escHtml(b.id || i + 1)}"><span class="sky-toc-num">${String(n + 1).padStart(2, '0')}</span><span>${escHtml(getBlockAnchorTitle(b, i))}</span></a>`
+            ({ b, i }) =>
+              `<a href="#sec_${escHtml(b.id || i + 1)}"><span class="sky-toc-dot" aria-hidden="true"></span><span>${escHtml(getBlockAnchorTitle(b, i))}</span></a>`
           )
           .join('')}</nav>`
       : '';
@@ -291,9 +293,11 @@ export function compileManuscript(source, options = {}) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escHtml(ir.meta.title)} — SkyShow</title>
+  <script>if(location.search.indexOf('embed=studio')!==-1){document.documentElement.dataset.embed='studio';}</script>
   <style>${css}</style>
 </head>
 <body data-view="${initialView}">
+  <div class="sky-read-progress" data-read-progress aria-hidden="true"></div>
   <div class="sky-deck-progress" data-deck-progress></div>
   <header class="sky-bar">
     <div class="sky-brand">

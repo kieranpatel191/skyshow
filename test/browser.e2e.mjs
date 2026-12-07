@@ -112,6 +112,7 @@ async function main() {
           mode: res.config.preferredMode,
           hasSaveBtn: Boolean(document.getElementById('saveCfgBtn')),
           hasAutoLearn: Boolean(document.getElementById('cfgAutoLearn')),
+          swatchCount: document.querySelectorAll('.swatch-card').length,
         };
       })()`);
       await screenshot(path.join(SHOTS_DIR, 'studio-settings.png'));
@@ -227,21 +228,40 @@ async function main() {
         return { sideBySide, scenarioFaulted, probeOk: probeText.includes('最短路径') && probeText.includes('TIME_WAIT') };
       })()`);
 
-      // Verify Espresso Cross-Block Living Resonance (Curve Playhead + Reverse Symptom Card -> Machine!)
+      // Verify Espresso Cross-Block Living Resonance (Bidirectional Curve Scrubbing + Reverse Symptom Card -> Machine!)
       await navigate(`${studio.url}/works/04-espresso-causal-lab.html`);
       const espressoV1 = await evalJs(`(async () => {
         const pullBtn = document.querySelector('[data-3d-pull]');
         const phBefore = document.querySelector('[data-ph-lbl]')?.textContent || '';
-        // Click "复现酸水" on defect card -> dials machine to sour shot & shifts SVG curve playhead!
+        // 1) Bidirectional Curve Scrubbing: click on the 0-45s SVG curve near ~38s -> inverse-dials grind slider & sandbox!
+        const svg = document.querySelector('[data-chart-bind="espresso_lab"] .sky-chart-svg');
+        const grindBefore = Number(document.querySelector('[data-sb-ctrl="grind"]')?.value || 0);
+        if (svg) {
+          const r = svg.getBoundingClientRect();
+          const clickX = r.left + r.width * 0.84;
+          const clickY = r.top + r.height * 0.5;
+          svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: clickX, clientY: clickY, pointerId: 1 }));
+          svg.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: clickX, clientY: clickY, pointerId: 1 }));
+        }
+        const grindAfterScrub = Number(document.querySelector('[data-sb-ctrl="grind"]')?.value || 0);
+        const scrubHint = document.querySelector('[data-chart-scrub-hint]')?.textContent || '';
+        // 2) Click "复现酸水" on defect card -> dials machine to sour shot & shifts SVG curve playhead!
         document.querySelector('[data-resonate-sb="espresso_lab"]')?.click();
         await new Promise(r => setTimeout(r, 420));
         const phAfter = document.querySelector('[data-ph-lbl]')?.textContent || '';
         const resonatingCount = document.querySelectorAll('.sky-case.is-resonating').length;
         const liveBarText = document.querySelector('[data-chart-live-bar]')?.textContent || '';
+        // 3) Check 3D drag hint dismissal on pointerdown
+        const c3d = document.querySelector('[data-scene3d-canvas]');
+        c3d?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200, pointerId: 2 }));
+        c3d?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 200, clientY: 200, pointerId: 2 }));
+        const hintDismissed = Boolean(document.querySelector('[data-3d-hint]')?.classList.contains('is-dismissed'));
         return {
           hasPullBtn: Boolean(pullBtn),
           canvasOk: document.querySelector('[data-scene3d-canvas]')?.width > 400,
           playheadSynced: phBefore.includes('当前') && phAfter !== phBefore,
+          curveScrubInverseWorked: grindAfterScrub !== grindBefore && scrubHint.includes('已联动反推'),
+          hintDismissed,
           resonatingCount,
           liveBarOk: liveBarText.includes('%'),
         };
@@ -282,6 +302,7 @@ async function main() {
     assert.equal(studioCheck.savedPref.mode, 'plan', 'Studio instant auto-save failed');
     assert.equal(studioCheck.savedPref.hasSaveBtn, false, 'Studio must not require a manual Save button');
     assert.equal(studioCheck.savedPref.hasAutoLearn, true, 'Restored autoLearnPriority toggle must exist in More Details');
+    assert.equal(studioCheck.savedPref.swatchCount, 8, 'Studio Settings must expose all 8 registers (auto + 7 bespoke palettes) in a balanced 4x2 grid');
     assert.equal(studioCheck.tastingCheck.stripAutoVisible, true, '1:1 direction filmstrip must open automatically for unlocked works');
     assert.ok(studioCheck.tastingCheck.switchedSrc.includes('broadsheet-swiss'), 'Clicking direction 2 must switch 1:1 preview live');
     assert.equal(studioCheck.tastingCheck.cols, 3, 'Side-by-side tasting must render 3 live frames');
@@ -310,6 +331,8 @@ async function main() {
     assert.equal(studioCheck.espressoV1.hasPullBtn, true, 'Espresso lab must expose interactive Pull Shot button');
     assert.equal(studioCheck.espressoV1.canvasOk, true, 'Espresso 3D canvas must render at retina resolution');
     assert.equal(studioCheck.espressoV1.playheadSynced, true, 'Dragging/resonating Espresso sandbox must move live SVG playhead on 0-45s curve');
+    assert.equal(studioCheck.espressoV1.curveScrubInverseWorked, true, 'Clicking/dragging directly on 0-45s curve must inverse-solve and dial Sandbox sliders!');
+    assert.equal(studioCheck.espressoV1.hintDismissed, true, '3D drag hint pill must fade out once user interacts with 3D canvas');
     assert.ok(studioCheck.espressoV1.resonatingCount >= 1, 'Matching real-world symptom card must resonate live');
     assert.equal(studioCheck.espressoV1.liveBarOk, true, 'Curve live flavor composition readout must display percentages');
     assert.equal(studioCheck.reducedMotionOk, true, 'prefers-reduced-motion: reduce must collapse transitions');

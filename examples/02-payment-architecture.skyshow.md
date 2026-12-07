@@ -6,7 +6,7 @@ register: swiss
 layout: broadsheet
 theme: light
 author: 支付稳定性手记
-tags: 瑞士蓝图, 故障情景演练, 3D 机架
+tags: 支付架构, 双活容灾, RPO=0
 ---
 
 :::verdict
@@ -76,11 +76,11 @@ edges:
 :::
 
 :::kv id="ha_invariants" span=12 cols=2 panel="生产红线" meta="上线绝不妥协的 6 条约束" title="这套容灾靠什么真正经得住线上考验？"
-- 租约隔离机制 | 单调递增 Epoch | 旧主假死恢复后发出的写包直接被拒 | tone: accent
-- 幂等键存活窗 | 72 小时 | Redis 热表 + 账本表唯一索引双兜底 | tone: ok
+- 租约隔离机制 | 单调递增 Epoch | 旧主假死恢复后的旧写包会被存储层直接拦截 | tone: accent
+- 幂等键存活窗 | 72 小时 | Redis 热表与账本唯一索引双兜底 | tone: ok
 - 熔断冷却窗口 | 30 秒硬锁 | 防止机房闪断引发主备来回抽风 | tone: warn
-- WAL 落盘模式 | O_DIRECT + fsync | 单笔 0.9ms，整机断电不丢已回执单 | tone: ok
-- 备库同步策略 | 同城半同步复制 | 专线往返仅 0.8ms | tone: neutral
+- WAL 落盘模式 | O_DIRECT + fsync | 单笔 0.9ms，整机断电也能保住已回执订单 | tone: ok
+- 备库同步策略 | 同城半同步复制 | 双活专线单程往返仅 0.8ms | tone: neutral
 - 重放限速保护 | 20,000 tx/s | 升主追平时给新订单留足 I/O 余量 | tone: neutral
 :::
 
@@ -112,15 +112,15 @@ chapters:
   - title: 自己调参压测 | interactive: true | note: 拖动左侧滑块并旋转右侧 3D 双活机架，试试不同 SLA 下的状态联动
 scene3d:
   preset: server-rack
-  title: 3D 双活账本与 NVMe WAL 机架（可拖拽旋转 / 剖面展开）
+  title: 3D 双活账本与 NVMe WAL 机架
   bindFlow: rto_s
   bindHeat: flap_risk
   topLabel: 网关与熔断路由
-  midLabel: 主/备账本圆柱舱
+  midLabel: 主/备账本
   botLabel: NVMe WAL 队列
 :::
 
-:::chart id="latency_bars" kind="bars" span=6 panel="延迟构成" meta="正常态 P99 = 11.5ms" title="每一笔正常支付，时间花在哪了？" caption="主库磁盘 fsync 占了大头；断网降级写本地 WAL 反而更快（0.9ms）"
+:::chart id="latency_bars" kind="bars" span=12 panel="延迟构成" meta="正常态 P99 = 11.5ms" title="每一笔正常支付，时间花在哪几跳？" caption="主库磁盘 fsync 占了大头；断网降级写本地 WAL 反而更快（0.9ms）"
 - label: 主库事务落盘 | value: 6.4 | unit: ms | tone: accent | note: 占总耗时 55%，受磁盘 fsync 决定
 - label: 同步流复制确认 | value: 2.1 | unit: ms | tone: ok | note: 同城双活专线往返 0.8ms
 - label: 幂等缓存检索 | value: 1.8 | unit: ms | tone: neutral | note: Redis + 本地布隆过滤器
@@ -128,9 +128,9 @@ scene3d:
 - label: WAL 降级本地写 | value: 0.9 | unit: ms | tone: warn | note: 仅在主库熔断窗口触发
 :::
 
-:::cases id="chaos_cases" targetSandbox="rto_sim" span=6 panel="真实混沌演练" meta="上生产前必跑 4 关" title="4 类最狠的极端故障，真拔网线才算数" caption="点击卡片上的按钮，可直接把对应的极端参数代入上方推演台验证"
+:::cases id="chaos_cases" targetSandbox="rto_sim" span=12 panel="真实混沌演练" meta="上生产前必跑 4 关" title="4 类最狠的极端故障，真拔网线才算数" caption="点击卡片上的按钮，可直接把对应的极端参数代入上方推演台验证"
 - title: 主库断网 60 秒 | metric: 0 丢账 | tone: ok | symptom: 断网瞬间写请求无感切进 WAL，用户端零报错。 | action: 升主后 4.8 秒补完 82,000 笔幂等流水 | preset: probe_ms=600, fail_cnt=3, lease_s=1.0 | presetLabel: 看稳态表现 | match: rto_s <= 4 && flap_risk <= 25
 - title: 链路间歇闪断 | metric: 0 震荡 | tone: accent | symptom: 通 1 秒断 2 秒最容易把激进配置打进切主死循环。 | action: 熔断后硬锁 30 秒冷却，绝不刚切回又立刻断 | preset: probe_ms=300, fail_cnt=1, lease_s=0.5 | presetLabel: 复现误切震荡 | match: flap_risk > 40
-- title: 弱网连点 3 次 | metric: 1 次扣款 | tone: ok | symptom: 同一个 Intent-ID 连续打过来，后两次直接命中快照返回。 | action: 就算刚好撞上主备切换，唯一索引依然守住不重扣 | preset: probe_ms=600, fail_cnt=3, lease_s=1.0 | presetLabel: 核对稳态窗口
-- title: 旧主假死醒来 | metric: 直接拒写 | tone: danger | symptom: 旧主恢复网络后企图继续处理延迟到的老请求。 | action: 租约 Epoch 已经过期，存储引擎直接拒绝写入 | preset: probe_ms=1800, fail_cnt=5, lease_s=3.5 | presetLabel: 复现长等待 | match: rto_s > 4.5
+- title: 弱网连点三次 | metric: 1 次扣款 | tone: ok | symptom: 同一个 Intent-ID 连续打过来，后两次直接命中快照返回。 | action: 就算刚好撞上主备切换，唯一索引依然守住不重扣 | preset: probe_ms=600, fail_cnt=3, lease_s=1.0 | presetLabel: 核对稳态窗口
+- title: 旧主假死醒来 | metric: 直接拒写 | tone: danger | symptom: 旧主恢复网络后企图继续处理延迟到的老请求。 | action: 租约 Epoch 已过期，存储层直接拒写 | preset: probe_ms=1800, fail_cnt=5, lease_s=3.5 | presetLabel: 复现长等待 | match: rto_s > 4.5
 :::

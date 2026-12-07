@@ -309,7 +309,7 @@ export function renderAskCard(ask) {
       </label>`;
     })
     .join('');
-  return `<div class="sky-ask" data-ask-id="${escHtml(ask.id)}" data-ask-title="${escHtml(ask.prompt || ask.title || ask.id)}">
+  return `<div id="ask_${escHtml(ask.id)}" class="sky-ask" data-ask-id="${escHtml(ask.id)}" data-ask-title="${escHtml(ask.prompt || ask.title || ask.id)}">
     <div class="sky-ask-title">
       <span>${renderInlineMd(ask.prompt || ask.title)}</span>
       <span class="sky-ref-chip" data-ask-state>待选</span>
