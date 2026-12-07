@@ -265,8 +265,10 @@ body {
   color: var(--ink-soft);
 }
 
-/* --- Main Editorial Container & 12-Col Bento Grid --- */
+/* --- Main Editorial Container & 12-Col Bento Grid (Container-Query Aware for Side Pane!) --- */
 .sky-main {
+  container-type: inline-size;
+  container-name: sky-stage;
   max-width: 1060px;
   margin: 0 auto;
   padding: clamp(20px, 3vw, 36px) clamp(16px, 3.2vw, 36px) 110px;
@@ -2128,6 +2130,47 @@ body[data-view="deck"] .sky-cockpit-lower {
   display: contents;
 }
 body[data-view="deck"] .sky-broadsheet-toc { display: none; }
+
+/* --- Container-Query Native Side-Pane Ergonomics (420px-720px Antigravity aux_pane!) --- */
+@container sky-stage (max-width: 780px) {
+  .sky-broadsheet-grid { grid-template-columns: 1fr; gap: 20px; }
+  .sky-broadsheet-rail { position: static; padding-right: 0; border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+  .sky-broadsheet-toc { display: none; }
+  .sky-bento-grid,
+  .sky-cockpit-lower { grid-template-columns: 1fr; gap: 16px; }
+  .sky-bento-grid > *,
+  .sky-cockpit-lower > * { grid-column: 1 / -1 !important; }
+  .sky-cases-grid[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container sky-stage (max-width: 680px) {
+  .sky-title { font-size: clamp(21px, 5cqi, 28px); line-height: 1.24; }
+  .sky-subtitle { font-size: 13.5px; }
+  .sky-is-panel { padding: 15px 16px; }
+  .sky-sb-grid { grid-template-columns: 1fr; }
+  /* Side-pane hand-eye ergonomics: 3D machine + KPI readouts sit ABOVE sliders! */
+  .sky-sb-right { order: -1; border-bottom: 1px solid var(--line); padding: 14px 16px; }
+  .sky-sb-left { border-right: 0; padding: 16px; }
+  .sky-3d-canvas { height: 256px; }
+  .sky-metrics { grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .sky-metric { border-right: 0; border-bottom: 1px solid var(--line); padding: 11px 0 !important; }
+  .sky-metric:nth-last-child(-n+2) { border-bottom: 0; }
+  .sky-metric-val { font-size: 22px; }
+  .sky-cockpit-header { gap: 12px; }
+  .sky-cockpit-kpis { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .sky-ck-kpi { border-bottom: 1px solid var(--line); }
+  .sky-kv[data-cols="2"] { grid-template-columns: 1fr; }
+}
+@container sky-stage (max-width: 480px) {
+  .sky-cases-grid,
+  .sky-cases-grid[data-count="4"],
+  .sky-broadsheet-stage .sky-cases-grid[data-count="4"] { grid-template-columns: 1fr; }
+  .sky-readouts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .sky-readout { padding: 9px 10px; }
+  .sky-readout-num { font-size: 19px; }
+  .sky-takeaways { grid-template-columns: 1fr; }
+  .sky-topo-bar { padding: 9px 12px; gap: 8px; }
+  .sky-chart-wrap { padding: 12px 10px; }
+}
 
 /* --- Responsive Mobile (390px verified) --- */
 @media (max-width: 960px) {

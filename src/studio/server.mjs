@@ -665,6 +665,13 @@ function renderStage() {
             '<button type="button" class="nav-tab' + (cfg.defaultTheme === 'light' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-theme="light">浅色纸面</button>' +
             '<button type="button" class="nav-tab' + (cfg.defaultTheme === 'dark' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-theme="dark">深色仪器</button>' +
             '<button type="button" class="nav-tab' + (cfg.defaultTheme === 'system' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-theme="system">按题材自动</button>' +
+          '</div></div>' +
+        '<div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
+          '<span style="font-size:13.5px;color:var(--ink-soft);">AI 触发时机（插件规则自动同步）</span>' +
+          '<div class="sky-seg" id="trigSeg">' +
+            '<span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>' +
+            '<button type="button" class="nav-tab' + (cfg.triggerPolicy !== 'explicit' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-trig="proactive">安静主动直出（推荐）</button>' +
+            '<button type="button" class="nav-tab' + (cfg.triggerPolicy === 'explicit' ? ' is-active' : '') + '" style="padding:5px 12px;" data-pick-trig="explicit">仅唤醒词触发</button>' +
           '</div></div></div>' +
       '<div class="set-group">' +
         '<button type="button" class="btn btn-ghost" id="toggleAdvBtn" style="padding-left:0;">' + (state.showAdvanced ? '▾ 收起更多细节' : '▸ 更多细节（分场景风格、品味笔记与高级开关）') + '</button>' +
@@ -689,6 +696,7 @@ function renderStage() {
 
     requestAnimationFrame(() => {
       syncSeg(document.getElementById('themeSeg'), false);
+      syncSeg(document.getElementById('trigSeg'), false);
       syncSeg(document.getElementById('respSeg'), false);
     });
 
@@ -709,6 +717,13 @@ function renderStage() {
         body.querySelectorAll('[data-pick-theme]').forEach(x => x.classList.toggle('is-active', x === btn));
         syncSeg(document.getElementById('themeSeg'), true);
         autoSavePatch({ defaultTheme: btn.dataset.pickTheme });
+      };
+    });
+    body.querySelectorAll('[data-pick-trig]').forEach(btn => {
+      btn.onclick = () => {
+        body.querySelectorAll('[data-pick-trig]').forEach(x => x.classList.toggle('is-active', x === btn));
+        syncSeg(document.getElementById('trigSeg'), true);
+        autoSavePatch({ triggerPolicy: btn.dataset.pickTrig });
       };
     });
     body.querySelectorAll('[data-pick-resp]').forEach(btn => {

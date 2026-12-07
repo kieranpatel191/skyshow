@@ -38,10 +38,15 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
-      const k = a.slice(2);
-      const next = argv[i + 1];
-      if (!next || next.startsWith('--')) flags[k] = true;
-      else { flags[k] = next; i++; }
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+      } else {
+        const k = a.slice(2);
+        const next = argv[i + 1];
+        if (!next || next.startsWith('--')) flags[k] = true;
+        else { flags[k] = next; i++; }
+      }
     } else {
       pos.push(a);
     }
@@ -84,7 +89,13 @@ async function main() {
   }
 
   if (cmd === 'mcp') {
-    startMcpStdioServer();
+    if (flags.data_dir || flags['data-dir']) {
+      process.env.SKYSHOW_HOME = path.resolve(flags.data_dir || flags['data-dir']);
+    }
+    if (flags.rules_path || flags['rules-path']) {
+      process.env.SKYSHOW_PLUGIN_RULES_PATH = path.resolve(flags.rules_path || flags['rules-path']);
+    }
+    startMcpStdioServer({ seedExamples: Boolean(flags['seed-examples'] || flags.seed_examples) });
     return;
   }
 

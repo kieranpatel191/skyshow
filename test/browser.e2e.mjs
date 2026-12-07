@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileManuscript } from '../src/core/compiler.mjs';
+import { compileManuscript, compileStageFragment } from '../src/core/compiler.mjs';
 import { scanCodebase } from '../src/adapters/codebase-scanner.mjs';
 import { auditHtmlPage, withHeadlessChrome } from '../src/adapters/browser-audit.mjs';
 import { startStudioServer } from '../src/studio/server.mjs';
@@ -296,7 +296,78 @@ async function main() {
         const fb = await fetch('/api/feedback').then(r => r.json());
         return { added, removed, restored, sentCount: fb.feedback.length };
       })()`);
-      return { savedPref, tastingCheck, pdfExport, planPill, bentoCheck, espressoV1, reducedMotionOk, sentStats };
+      // Verify MCP App Shell in real Chrome across 480px Antigravity Side Pane & 1280px Global Studio!
+      const appShellPath = path.join(ROOT, 'dist', 'app-shell.html');
+      let mcpAppCheck = { skipped: true };
+      if (fs.existsSync(appShellPath)) {
+        const espSrc = fs.readFileSync(path.join(ROOT, 'examples', '04-espresso-causal-lab.skyshow.md'), 'utf8');
+        const espFrag = compileStageFragment(espSrc, { workId: '04-espresso-causal-lab', disableLedger: true });
+        const mockWorks = exampleFiles.map((f) => {
+          const id = f.replace(/\.skyshow\.md$/, '');
+          const c = compileStageFragment(fs.readFileSync(path.join(ROOT, 'examples', f), 'utf8'), { workId: id, disableLedger: true });
+          return { id, title: c.meta.title, mode: c.meta.mode, register: c.meta.register, layout: c.meta.layout };
+        });
+
+        await setViewport(480, 900, 2);
+        await navigate(`file://${appShellPath}`);
+        const sidePaneMetrics = await evalJs(`(async () => {
+          window.__SKYSHOW_TEST_MOUNT__(${JSON.stringify({
+            mainHtml: espFrag.mainHtml,
+            meta: espFrag.meta,
+            hasBento: espFrag.hasBento,
+            works: mockWorks,
+            hostCaps: { message: true, updateModelContext: true },
+          }).replace(/</g, '\\u003c')});
+          await new Promise(r => setTimeout(r, 320));
+          const railHidden = getComputedStyle(document.querySelector('.shell-rail')).display === 'none';
+          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+          const rRight = document.querySelector('.sky-sb-right')?.getBoundingClientRect();
+          const rLeft = document.querySelector('.sky-sb-left')?.getBoundingClientRect();
+          const machineAboveSliders = Boolean(rRight && rLeft && rRight.top < rLeft.top);
+          return { railHidden, overflow, machineAboveSliders };
+        })()`);
+        await screenshot(path.join(SHOTS_DIR, 'mcp-app-sidepane-espresso.png'));
+
+        // Scroll right onto the 3D Espresso Sandbox at 480px so visual review verifies 3D-above-sliders & 0px overflow!
+        await evalJs(`(async () => {
+          const sb = document.querySelector('.sky-sandbox');
+          sb?.scrollIntoView({ behavior: 'instant', block: 'start' });
+          await new Promise(r => setTimeout(r, 240));
+        })()`);
+        await screenshot(path.join(SHOTS_DIR, 'mcp-app-sidepane-sandbox.png'));
+
+        const sidePaneSettings = await evalJs(`(async () => {
+          document.getElementById('menuOpenSettingsBtn')?.click();
+          await new Promise(r => setTimeout(r, 180));
+          const hasTrig = document.querySelectorAll('[data-set-trig]').length === 2;
+          const swatches = document.querySelectorAll('[data-set-reg]').length;
+          const hasBackBtn = getComputedStyle(document.getElementById('topBackCanvasBtn')).display !== 'none';
+          const scrollReset = document.getElementById('shellMainScroll')?.scrollTop === 0;
+          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+          return { hasTrig, swatches, hasBackBtn, scrollReset, overflow };
+        })()`);
+        await screenshot(path.join(SHOTS_DIR, 'mcp-app-sidepane-settings.png'));
+
+        await setViewport(1280, 860, 2);
+        await navigate(`file://${appShellPath}`);
+        const globalStudio = await evalJs(`(async () => {
+          window.__SKYSHOW_TEST_MOUNT__(${JSON.stringify({
+            mainHtml: espFrag.mainHtml,
+            meta: espFrag.meta,
+            hasBento: espFrag.hasBento,
+            works: mockWorks,
+            hostCaps: { message: false, updateModelContext: false },
+          }).replace(/</g, '\\u003c')});
+          await new Promise(r => setTimeout(r, 320));
+          const railVisible = getComputedStyle(document.querySelector('.shell-rail')).display !== 'none';
+          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+          return { railVisible, overflow };
+        })()`);
+        await screenshot(path.join(SHOTS_DIR, 'mcp-app-global-studio.png'));
+        mcpAppCheck = { sidePaneMetrics, sidePaneSettings, globalStudio };
+      }
+
+      return { savedPref, tastingCheck, pdfExport, planPill, bentoCheck, espressoV1, reducedMotionOk, sentStats, mcpAppCheck };
     });
 
     assert.equal(studioCheck.savedPref.mode, 'plan', 'Studio instant auto-save failed');
@@ -340,6 +411,16 @@ async function main() {
     assert.equal(studioCheck.sentStats.removed, 0);
     assert.equal(studioCheck.sentStats.restored, 1, 'Undo comment removal must restore cleanly');
     assert.equal(studioCheck.sentStats.sentCount, 1, 'Live browser Respond -> Studio webhook roundtrip failed');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneMetrics.railHidden, true, 'Side pane (480px) must hide left rail for 100% canvas focus');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneMetrics.overflow, 0, 'Side pane (480px) must have 0px horizontal overflow');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneMetrics.machineAboveSliders, true, 'Side pane (480px) must stack 3D machine ABOVE sliders for hand-eye ergonomics');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneSettings.hasTrig, true, 'Side pane Settings must expose proactive/explicit triggerPolicy toggle');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneSettings.swatches, 8, 'Side pane Settings must expose all 8 visual swatches');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneSettings.hasBackBtn, true, 'Side pane Settings must display explicit Back to Canvas button');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneSettings.scrollReset, true, 'Switching from scrolled canvas into Settings must reset scrollTop to 0');
+    assert.equal(studioCheck.mcpAppCheck.sidePaneSettings.overflow, 0, 'Side pane Settings must have 0px overflow');
+    assert.equal(studioCheck.mcpAppCheck.globalStudio.railVisible, true, 'Global Studio (1280px) must reveal curatorial left rail');
+    assert.equal(studioCheck.mcpAppCheck.globalStudio.overflow, 0, 'Global Studio (1280px) must have 0px overflow');
 
     console.log(JSON.stringify({ ok: true, L3_chrome_verified: true, results, studioCheck, shotsDir: SHOTS_DIR }, null, 2));
   } finally {

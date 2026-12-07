@@ -1,51 +1,93 @@
 /**
- * SkyShow Zero-Dependency Stdio MCP Server (JSON-RPC 2.0).
- * Works across Antigravity, Claude Code, Codex, Cursor, Pi, OpenCode.
+ * SkyShow Zero-Runtime-Dependency Stdio MCP & MCP-App Server (JSON-RPC 2.0, SEP-1865).
+ * Supports Antigravity native side pane (aux_pane), global full-page studio (global),
+ * inline chat visuals (inline), app-only state/load/export tools, plus cross-agent stdio MCP.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   loadConfig,
   saveConfig,
   recordModeUsage,
   addTasteNote,
+  removeTasteNote,
   listWorks,
   registerWork,
   listFeedback,
+  appendFeedback,
+  saveWorkDraftState,
+  loadWorkDraftState,
   ensureHomeDir,
   MODE_META,
   REGISTER_META,
+  REGISTERS,
 } from '../core/config.mjs';
 import { readLedger, recordLedgerEntry } from '../core/ledger.mjs';
 import { parseManuscript } from '../core/parser.mjs';
 import { normalizeIR } from '../core/ir.mjs';
 import { validateIR } from '../core/validator.mjs';
-import { compileManuscript } from '../core/compiler.mjs';
+import { compileManuscript, compileStageFragment } from '../core/compiler.mjs';
 import { scanCodebase } from '../adapters/codebase-scanner.mjs';
+import { exportMarkdownSummary, exportEditablePptx, exportPdf, exportPng } from '../adapters/exporter.mjs';
 
-const TOOLS = [
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..', '..');
+
+export const APP_URI = 'ui://skyshow/studio.html';
+export const APP_MIME = 'text/html;profile=mcp-app';
+
+const AUX_PANE_META = {
+  ui: { resourceUri: APP_URI },
+  'com.google.antigravity/ui': {
+    entrypoints: [{ type: 'aux_pane', title: 'SkyShow' }],
+  },
+};
+
+const GLOBAL_STUDIO_META = {
+  ui: { resourceUri: APP_URI },
+  'com.google.antigravity/ui': {
+    entrypoints: [{ type: 'global', title: 'SkyShow' }],
+  },
+};
+
+const INLINE_UI_META = {
+  ui: { resourceUri: APP_URI },
+};
+
+const APP_ONLY_META = {
+  ui: { visibility: ['app'] },
+};
+
+const CONCRETE_REGS = REGISTERS.filter((r) => r !== 'auto');
+
+export const TOOLS = [
   {
     name: 'skyshow_get_preferences',
-    description: 'Read user preferred workflow mode, enabled capabilities, default aesthetic register/theme, and learned usage stats from ~/.skyshow/config.json. Always call before authoring a new SkyShow page.',
+    description:
+      'Read user preferred workflow mode, triggerPolicy (proactive vs explicit), enabled capabilities, default aesthetic register/theme, taste notes, and recent visual ledger. Call before authoring a new SkyShow visualization.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'skyshow_set_preferences',
-    description: 'Update user preferred workflow mode, enabled capabilities, aesthetic register, theme, or respond mode.',
+    description:
+      'Update user preferred workflow mode, triggerPolicy (proactive | explicit — live-syncs plugin routing rules), aesthetic register, theme, or respond mode.',
     inputSchema: {
       type: 'object',
       properties: {
         preferredMode: { type: 'string', enum: ['smart', 'explainer', 'topology', 'plan', 'sandbox', 'deck'] },
-        defaultRegister: { type: 'string', enum: ['auto', 'editorial', 'swiss', 'rams', 'daylight'] },
+        defaultRegister: { type: 'string', enum: ['auto', ...CONCRETE_REGS] },
         defaultTheme: { type: 'string', enum: ['light', 'dark', 'system'] },
         respondMode: { type: 'string', enum: ['bridge_first', 'copy_only'] },
+        triggerPolicy: { type: 'string', enum: ['proactive', 'explicit'] },
         autoLearnPriority: { type: 'boolean' },
       },
     },
   },
   {
     name: 'skyshow_validate',
-    description: 'Pre-flight validate a compact .skyshow.md manuscript (topology integrity, safe sandbox formulas, unique ask IDs, anti-slop rules) before compiling.',
+    description:
+      'Pre-flight validate a compact .skyshow.md manuscript (topology integrity, safe sandbox formulas, unique ask IDs, anti-slop rules) before compiling.',
     inputSchema: {
       type: 'object',
       required: ['manuscript'],
@@ -54,34 +96,71 @@ const TOOLS = [
   },
   {
     name: 'skyshow_compile',
-    description: 'Compile a compact .skyshow.md semantic manuscript (~1/8 tokens) into a validated, 100% offline single-file interactive HTML page and register it in SkyShow Studio.',
+    title: 'SkyShow',
+    description:
+      'Compile a compact .skyshow.md semantic manuscript (~1/8 tokens) into an interactive visualization and open/update it in the Antigravity side pane. Calling with {} opens the latest work in SkyShow.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        manuscript: { type: 'string', description: 'Compact .skyshow.md semantic manuscript. Optional when opening existing work.' },
+        workId: { type: 'string' },
+        outputPath: { type: 'string' },
+        bridgeUrl: { type: 'string' },
+        workspaceRoot: { type: 'string' },
+      },
+    },
+    _meta: AUX_PANE_META,
+  },
+  {
+    name: 'skyshow_render_inline',
+    title: 'SkyShow Inline Visual',
+    description:
+      'Compile a lightweight, compact .skyshow.md visual (single chart, mini topology, or quick decision card) and render it inline inside the conversation.',
     inputSchema: {
       type: 'object',
       required: ['manuscript'],
       properties: {
         manuscript: { type: 'string' },
         workId: { type: 'string' },
-        outputPath: { type: 'string' },
-        bridgeUrl: { type: 'string' },
+        workspaceRoot: { type: 'string' },
       },
     },
+    _meta: INLINE_UI_META,
+  },
+  {
+    name: 'skyshow_open_studio',
+    title: 'SkyShow',
+    description:
+      'Open the SkyShow interactive gallery, preferences, and feedback studio (full-page global workbench or specific work/settings tab). All arguments are optional.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workId: { type: 'string' },
+        tab: { type: 'string', enum: ['canvas', 'settings', 'inbox'] },
+      },
+    },
+    _meta: GLOBAL_STUDIO_META,
   },
   {
     name: 'skyshow_scan_repo',
-    description: 'Scan a local code repository to produce an evidence-grounded architecture topology & diagnosis manuscript, optionally compiling straight to interactive HTML.',
+    title: 'SkyShow Repo Architecture',
+    description:
+      'Scan a local code repository to produce an evidence-grounded architecture topology & diagnosis with clickable file:line refs, compiling directly to an interactive visualization.',
     inputSchema: {
       type: 'object',
       required: ['repoPath'],
       properties: {
         repoPath: { type: 'string' },
-        compile: { type: 'boolean' },
+        compile: { type: 'boolean', description: 'Default true when visualizing in UI.' },
         outputPath: { type: 'string' },
       },
     },
+    _meta: INLINE_UI_META,
   },
   {
     name: 'skyshow_read_feedback',
-    description: 'Read structured user decisions, Schema edits, inline comments, and sandbox snapshots submitted via the Respond button in SkyShow HTML pages.',
+    description:
+      'Read structured user decisions, Schema edits, inline comments, and sandbox snapshots submitted from SkyShow pages.',
     inputSchema: {
       type: 'object',
       properties: { workId: { type: 'string' } },
@@ -94,7 +173,8 @@ const TOOLS = [
   },
   {
     name: 'skyshow_add_taste_note',
-    description: 'Record a verbatim user aesthetic preference note scoped to global or a specific mode so future SkyShow pages honor the user taste automatically.',
+    description:
+      'Record a verbatim user aesthetic preference note scoped to global or a specific mode so future SkyShow pages honor user taste automatically.',
     inputSchema: {
       type: 'object',
       required: ['text'],
@@ -104,9 +184,186 @@ const TOOLS = [
       },
     },
   },
+  // === App-Only Private Tools (visibility: ["app"] — invisible to model, ZERO token cost!) ===
+  {
+    name: 'skyshow_app_load_work',
+    description: 'App-only: load or recompile mountable stage fragment + saved draft state for a workId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workId: { type: 'string' },
+        layout: { type: 'string' },
+        register: { type: 'string' },
+        theme: { type: 'string' },
+        persist: { type: 'boolean' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'skyshow_app_list_works',
+    description: 'App-only: list all works, current config, and feedback inbox.',
+    inputSchema: { type: 'object', properties: {} },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'skyshow_app_save_config',
+    description: 'App-only: save user preferences (including triggerPolicy live rule sync) or taste notes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        preferredMode: { type: 'string' },
+        defaultRegister: { type: 'string' },
+        defaultTheme: { type: 'string' },
+        respondMode: { type: 'string' },
+        triggerPolicy: { type: 'string' },
+        addTasteNote: { type: 'string' },
+        removeTasteNoteId: { type: 'string' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'skyshow_app_save_state',
+    description: 'App-only: eagerly persist in-progress decisions, comments, schema edits, and optional submitted feedback.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workId: { type: 'string' },
+        title: { type: 'string' },
+        decisions: { type: 'object' },
+        notes: { type: 'object' },
+        comments: { type: 'array' },
+        schemaEdits: { type: 'object' },
+        markdown: { type: 'string' },
+        submit: { type: 'boolean' },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'skyshow_app_export',
+    description: 'App-only: export a work to offline HTML, editable PPTX, vector PDF, 2x PNG, or Markdown.',
+    inputSchema: {
+      type: 'object',
+      required: ['workId', 'format'],
+      properties: {
+        workId: { type: 'string' },
+        format: { type: 'string', enum: ['html', 'pptx', 'pdf', 'deck-pdf', 'png', 'md'] },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
 ];
 
-export function handleToolCall(name, args = {}) {
+export function seedFlagshipExamplesIfEmpty() {
+  if (listWorks().length > 0) return;
+  const examplesDir = path.join(ROOT_DIR, 'examples');
+  if (!fs.existsSync(examplesDir)) return;
+  const home = ensureHomeDir();
+  const files = fs.readdirSync(examplesDir).filter((f) => f.endsWith('.skyshow.md')).sort();
+  for (const f of files) {
+    const id = f.replace(/\.skyshow\.md$/, '');
+    const srcFull = path.join(examplesDir, f);
+    const src = fs.readFileSync(srcFull, 'utf8');
+    const res = compileManuscript(src, { workId: id, baseDir: examplesDir, disableLedger: true });
+    if (!res.ok) continue;
+    const htmlPath = path.join(home, 'works', `${id}.html`);
+    const srcPath = path.join(home, 'works', `${id}.skyshow.md`);
+    fs.writeFileSync(htmlPath, res.html, 'utf8');
+    fs.writeFileSync(srcPath, src, 'utf8');
+    registerWork({
+      id,
+      title: res.ir.meta.title,
+      subtitle: res.ir.meta.subtitle,
+      mode: res.ir.style.mode,
+      layout: res.ir.style.layout,
+      register: res.ir.style.register,
+      theme: res.ir.style.theme,
+      htmlPath,
+      srcPath,
+      compileMs: res.compileMs,
+    });
+  }
+}
+
+function findWorkPaths(workId) {
+  const safeId = String(workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const works = listWorks();
+  const work = safeId ? works.find((w) => w.id === safeId) : works[0];
+  if (!work) return { work: null, htmlPath: null, srcPath: null };
+  const home = ensureHomeDir();
+  const srcCandidates = [
+    work.srcPath,
+    path.join(home, 'works', `${work.id}.skyshow.md`),
+    path.join(ROOT_DIR, 'examples', `${work.id}.skyshow.md`),
+  ].filter(Boolean);
+  const htmlCandidates = [
+    work.htmlPath,
+    path.join(home, 'works', `${work.id}.html`),
+    path.join(ROOT_DIR, 'dist', 'examples', `${work.id}.html`),
+  ].filter(Boolean);
+  return {
+    work,
+    srcPath: srcCandidates.find((p) => fs.existsSync(p)) || null,
+    htmlPath: htmlCandidates.find((p) => fs.existsSync(p)) || null,
+  };
+}
+
+function compileAndRegister(args, surface = 'pane') {
+  const manuscript = String(args.manuscript || '');
+  const res = compileManuscript(manuscript, {
+    workId: args.workId,
+    bridgeUrl: args.bridgeUrl || '',
+  });
+  if (!res.ok) {
+    return { ok: false, validation: res.validation };
+  }
+  const home = ensureHomeDir();
+  const htmlPath = args.outputPath
+    ? path.resolve(args.outputPath)
+    : path.join(home, 'works', `${res.ir.id}.html`);
+  const srcPath = path.join(home, 'works', `${res.ir.id}.skyshow.md`);
+  fs.mkdirSync(path.dirname(htmlPath), { recursive: true });
+  fs.writeFileSync(htmlPath, res.html, 'utf8');
+  fs.writeFileSync(srcPath, manuscript, 'utf8');
+  recordModeUsage(res.ir.style.mode);
+  recordLedgerEntry({
+    id: res.ir.id,
+    title: res.ir.meta.title,
+    mode: res.ir.style.mode,
+    layout: res.ir.style.layout,
+    register: res.ir.style.register,
+    theme: res.ir.style.theme,
+    blockTypes: res.ir.blocks.map((b) => b.type),
+  });
+  const work = registerWork({
+    id: res.ir.id,
+    title: res.ir.meta.title,
+    subtitle: res.ir.meta.subtitle,
+    mode: res.ir.style.mode,
+    layout: res.ir.style.layout,
+    register: res.ir.style.register,
+    theme: res.ir.style.theme,
+    workspaceRoot: args.workspaceRoot || '',
+    htmlPath,
+    srcPath,
+    compileMs: res.compileMs,
+  });
+  return {
+    ok: true,
+    view: 'work',
+    surface,
+    workId: work.id,
+    work,
+    htmlPath,
+    workspaceRoot: args.workspaceRoot || '',
+    compileMs: res.compileMs,
+    validation: res.validation,
+  };
+}
+
+export async function handleToolCall(name, args = {}) {
   if (name === 'skyshow_get_preferences') {
     return {
       config: loadConfig(),
@@ -128,57 +385,50 @@ export function handleToolCall(name, args = {}) {
     return { ok: validation.ok, validation, resolvedStyle: ir.style };
   }
   if (name === 'skyshow_compile') {
-    const res = compileManuscript(args.manuscript || '', {
-      workId: args.workId,
-      bridgeUrl: args.bridgeUrl || '',
-    });
-    if (!res.ok) {
-      return { ok: false, validation: res.validation };
+    // Entrypoint launch calls skyshow_compile with {} -> gracefully open latest work or Studio!
+    if (!args.manuscript || !String(args.manuscript).trim()) {
+      const works = listWorks();
+      const target = (args.workId && works.find((w) => w.id === args.workId)) || works[0] || null;
+      return {
+        ok: true,
+        view: target ? 'work' : 'studio',
+        surface: 'pane',
+        workId: target?.id || '',
+        title: target?.title || 'SkyShow',
+        worksCount: works.length,
+      };
     }
-    const home = ensureHomeDir();
-    const htmlPath = args.outputPath
-      ? path.resolve(args.outputPath)
-      : path.join(home, 'works', `${res.ir.id}.html`);
-    const srcPath = path.join(home, 'works', `${res.ir.id}.skyshow.md`);
-    fs.mkdirSync(path.dirname(htmlPath), { recursive: true });
-    fs.writeFileSync(htmlPath, res.html, 'utf8');
-    fs.writeFileSync(srcPath, String(args.manuscript || ''), 'utf8');
-    recordModeUsage(res.ir.style.mode);
-    recordLedgerEntry({
-      id: res.ir.id,
-      title: res.ir.meta.title,
-      mode: res.ir.style.mode,
-      register: res.ir.style.register,
-      theme: res.ir.style.theme,
-      blockTypes: res.ir.blocks.map((b) => b.type),
-    });
-    const work = registerWork({
-      id: res.ir.id,
-      title: res.ir.meta.title,
-      subtitle: res.ir.meta.subtitle,
-      mode: res.ir.style.mode,
-      register: res.ir.style.register,
-      theme: res.ir.style.theme,
-      htmlPath,
-      srcPath,
-      compileMs: res.compileMs,
-    });
+    return compileAndRegister(args, 'pane');
+  }
+  if (name === 'skyshow_render_inline') {
+    return compileAndRegister(args, 'inline');
+  }
+  if (name === 'skyshow_open_studio') {
+    const works = listWorks();
+    const target = (args.workId && works.find((w) => w.id === args.workId)) || works[0] || null;
     return {
       ok: true,
-      work,
-      htmlPath,
-      compileMs: res.compileMs,
-      validation: res.validation,
+      view: args.tab || (target ? 'work' : 'studio'),
+      surface: 'pane',
+      workId: target?.id || '',
+      worksCount: works.length,
+      triggerPolicy: loadConfig().triggerPolicy,
     };
   }
   if (name === 'skyshow_scan_repo') {
-    const scanned = scanCodebase(args.repoPath);
-    if (args.compile) {
-      const compiled = handleToolCall('skyshow_compile', {
-        manuscript: scanned.manuscript,
-        outputPath: args.outputPath,
-      });
-      return { ...scanned, compiled };
+    const absRepo = path.resolve(args.repoPath || '.');
+    const scanned = scanCodebase(absRepo);
+    const shouldCompile = args.compile !== false;
+    if (shouldCompile) {
+      const compiled = compileAndRegister(
+        {
+          manuscript: scanned.manuscript,
+          outputPath: args.outputPath,
+          workspaceRoot: absRepo,
+        },
+        'pane'
+      );
+      return { ...scanned, compiled, view: 'work', workId: compiled.workId, workspaceRoot: absRepo };
     }
     return scanned;
   }
@@ -188,10 +438,158 @@ export function handleToolCall(name, args = {}) {
   if (name === 'skyshow_list_works') {
     return { ok: true, works: listWorks() };
   }
+
+  // === App-Only Private Tools ===
+  if (name === 'skyshow_app_list_works') {
+    return {
+      ok: true,
+      works: listWorks(),
+      config: loadConfig(),
+      feedback: listFeedback(null),
+    };
+  }
+  if (name === 'skyshow_app_load_work') {
+    const { work, srcPath } = findWorkPaths(args.workId);
+    if (!work || !srcPath) {
+      return { ok: false, error: '未找到对应作品源稿', works: listWorks(), config: loadConfig() };
+    }
+    const rawSrc = fs.readFileSync(srcPath, 'utf8');
+    const parsed = parseManuscript(rawSrc);
+    const patched = {
+      frontmatter: {
+        ...(parsed.frontmatter || {}),
+        ...(args.layout ? { layout: args.layout } : {}),
+        ...(args.register ? { register: args.register } : {}),
+        ...(args.theme ? { theme: args.theme } : {}),
+      },
+      blocks: parsed.blocks,
+    };
+    const frag = compileStageFragment(patched, {
+      workId: work.id,
+      baseDir: path.dirname(srcPath),
+      disableLedger: true,
+    });
+    if (!frag.ok) {
+      return { ok: false, error: frag.validation?.errors?.[0]?.message || '作品渲染失败' };
+    }
+    if (args.persist && (args.layout || args.register || args.theme)) {
+      const full = compileManuscript(patched, {
+        workId: work.id,
+        baseDir: path.dirname(srcPath),
+        disableLedger: true,
+      });
+      if (full.ok && work.htmlPath) {
+        fs.writeFileSync(work.htmlPath, full.html, 'utf8');
+      }
+      registerWork({
+        ...work,
+        layout: frag.meta.layout,
+        register: frag.meta.register,
+        theme: frag.meta.theme,
+      });
+    }
+    return {
+      ok: true,
+      mainHtml: frag.mainHtml,
+      meta: { ...frag.meta, workspaceRoot: work.workspaceRoot || '' },
+      hasBento: frag.hasBento,
+      work,
+      works: listWorks(),
+      config: loadConfig(),
+      savedDraft: loadWorkDraftState(work.id),
+    };
+  }
+  if (name === 'skyshow_app_save_config') {
+    let cfg = loadConfig();
+    if (args.addTasteNote) {
+      cfg = addTasteNote(args.addTasteNote, 'global');
+    } else if (args.removeTasteNoteId) {
+      cfg = removeTasteNote(args.removeTasteNoteId);
+    } else {
+      const { addTasteNote: _a, removeTasteNoteId: _r, ...patch } = args;
+      cfg = saveConfig(patch);
+    }
+    return { ok: true, config: cfg };
+  }
+  if (name === 'skyshow_app_save_state') {
+    const saved = saveWorkDraftState(args.workId, args);
+    if (args.submit) {
+      appendFeedback({
+        workId: args.workId,
+        title: args.title || args.workId,
+        decisions: args.decisions,
+        comments: args.comments,
+        schemaEdits: args.schemaEdits,
+        markdown: args.markdown || '',
+      });
+    }
+    return { ok: true, saved };
+  }
+  if (name === 'skyshow_app_export') {
+    const { work, htmlPath, srcPath } = findWorkPaths(args.workId);
+    if (!work) return { ok: false, error: '未找到要导出的作品' };
+    const exportDir = path.join(ensureHomeDir(), 'exports');
+    fs.mkdirSync(exportDir, { recursive: true });
+    const fmt = args.format || 'html';
+
+    if (fmt === 'html') {
+      if (!htmlPath) return { ok: false, error: 'HTML 文件不存在' };
+      const filename = `${work.id}.html`;
+      const outPath = path.join(exportDir, filename);
+      fs.copyFileSync(htmlPath, outPath);
+      return { ok: true, format: 'html', filename, outputPath: outPath };
+    }
+    if (fmt === 'md') {
+      if (!srcPath) return { ok: false, error: '缺少源稿' };
+      const ir = normalizeIR(parseManuscript(fs.readFileSync(srcPath, 'utf8')));
+      const filename = `${work.id}.md`;
+      const outPath = path.join(exportDir, filename);
+      fs.writeFileSync(outPath, exportMarkdownSummary(ir), 'utf8');
+      return { ok: true, format: 'md', filename, outputPath: outPath };
+    }
+    if (fmt === 'pptx') {
+      if (!srcPath) return { ok: false, error: '缺少源稿' };
+      const ir = normalizeIR(parseManuscript(fs.readFileSync(srcPath, 'utf8')));
+      const filename = `${work.id}.pptx`;
+      const outPath = path.join(exportDir, filename);
+      exportEditablePptx(ir, outPath);
+      return { ok: true, format: 'pptx', filename, outputPath: outPath };
+    }
+    if (fmt === 'png') {
+      if (!htmlPath) return { ok: false, error: 'HTML 文件不存在' };
+      const filename = `${work.id}.png`;
+      const outPath = path.join(exportDir, filename);
+      const r = await exportPng(htmlPath, outPath, { fullPage: true });
+      if (!r.available) return { ok: false, error: r.reason };
+      return { ok: true, format: 'png', filename, outputPath: outPath };
+    }
+    if (fmt === 'pdf' || fmt === 'deck-pdf') {
+      if (!htmlPath) return { ok: false, error: 'HTML 文件不存在' };
+      const filename = `${work.id}${fmt === 'deck-pdf' ? '-deck' : ''}.pdf`;
+      const outPath = path.join(exportDir, filename);
+      const r = await exportPdf(htmlPath, outPath, { mode: fmt === 'deck-pdf' ? 'deck' : 'read' });
+      if (!r.available) return { ok: false, error: r.reason };
+      return { ok: true, format: fmt, filename, outputPath: outPath };
+    }
+    return { ok: false, error: `不支持的导出格式: ${fmt}` };
+  }
+
   throw new Error(`Unknown tool: ${name}`);
 }
 
-export function handleJsonRpc(msg) {
+function readAppShellHtml() {
+  const candidates = [
+    process.env.SKYSHOW_APP_HTML,
+    path.join(ROOT_DIR, 'dist', 'app-shell.html'),
+  ].filter(Boolean);
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) {
+    throw new Error('MCP App shell HTML not found (run: node scripts/build-mcp-app.mjs)');
+  }
+  return fs.readFileSync(found, 'utf8');
+}
+
+export async function handleJsonRpc(msg) {
   const { id, method, params } = msg;
   if (method === 'initialize') {
     return {
@@ -199,25 +597,76 @@ export function handleJsonRpc(msg) {
       id,
       result: {
         protocolVersion: '2024-11-05',
-        capabilities: { tools: {} },
-        serverInfo: { name: 'skyshow', version: '0.1.0' },
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: 'skyshow', version: '2.0.0' },
       },
     };
   }
-  if (method === 'notifications/initialized') {
+  if (method === 'notifications/initialized' || method === 'notifications/cancelled') {
     return null;
+  }
+  if (method === 'ping') {
+    return { jsonrpc: '2.0', id, result: {} };
+  }
+  if (method === 'resources/list') {
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        resources: [
+          {
+            uri: APP_URI,
+            name: 'SkyShow Interactive Canvas',
+            description: 'Zero-CDN adaptive interactive visualization canvas & Studio workbench for Antigravity side pane, global view, and inline cards.',
+            mimeType: APP_MIME,
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      },
+    };
+  }
+  if (method === 'resources/read') {
+    const uri = params?.uri;
+    if (uri !== APP_URI) {
+      return { jsonrpc: '2.0', id, error: { code: -32002, message: `Resource not found: ${uri}` } };
+    }
+    try {
+      const html = readAppShellHtml();
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          contents: [
+            {
+              uri: APP_URI,
+              mimeType: APP_MIME,
+              text: html,
+              _meta: { ui: { prefersBorder: false } },
+            },
+          ],
+        },
+      };
+    } catch (err) {
+      return { jsonrpc: '2.0', id, error: { code: -32603, message: err.message } };
+    }
   }
   if (method === 'tools/list') {
     return { jsonrpc: '2.0', id, result: { tools: TOOLS } };
   }
   if (method === 'tools/call') {
     try {
-      const out = handleToolCall(params?.name, params?.arguments || {});
+      const out = await handleToolCall(params?.name, params?.arguments || {});
+      // Keep model-facing content compact & also attach structuredContent for MCP App rendering!
+      const isAppOnly = String(params?.name || '').startsWith('skyshow_app_');
+      const modelSummary = isAppOnly
+        ? { ok: out?.ok !== false }
+        : out;
       return {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: JSON.stringify(out, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(isAppOnly ? out : modelSummary, null, 2) }],
+          structuredContent: out,
           isError: out?.ok === false,
         },
       };
@@ -239,7 +688,10 @@ export function handleJsonRpc(msg) {
   };
 }
 
-export function startMcpStdioServer() {
+export function startMcpStdioServer(options = {}) {
+  if (options.seedExamples) {
+    seedFlagshipExamplesIfEmpty();
+  }
   let buf = '';
   let useContentLength = false;
 
@@ -251,6 +703,22 @@ export function startMcpStdioServer() {
     } else {
       process.stdout.write(str + '\n');
     }
+  };
+
+  const dispatchPayload = (rawJson) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      return;
+    }
+    Promise.resolve(handleJsonRpc(parsed))
+      .then((reply) => emit(reply))
+      .catch((err) => {
+        if (parsed?.id !== undefined) {
+          emit({ jsonrpc: '2.0', id: parsed.id, error: { code: -32603, message: err.message } });
+        }
+      });
   };
 
   process.stdin.setEncoding('utf8');
@@ -267,18 +735,14 @@ export function startMcpStdioServer() {
         if (Buffer.byteLength(rest, 'utf8') < len) break;
         const payload = Buffer.from(rest, 'utf8').subarray(0, len).toString('utf8');
         buf = Buffer.from(rest, 'utf8').subarray(len).toString('utf8');
-        try {
-          emit(handleJsonRpc(JSON.parse(payload)));
-        } catch {}
+        dispatchPayload(payload);
       } else {
         const nl = buf.indexOf('\n');
         if (nl === -1) break;
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
         if (!line) continue;
-        try {
-          emit(handleJsonRpc(JSON.parse(line)));
-        } catch {}
+        dispatchPayload(line);
       }
     }
   });

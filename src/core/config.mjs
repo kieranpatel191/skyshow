@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { syncPluginRulesIfInstalled } from '../plugin/rule-sync.mjs';
 
 export const MODES = ['smart', 'explainer', 'topology', 'plan', 'sandbox', 'deck'];
 export const CONCRETE_MODES = ['explainer', 'topology', 'plan', 'sandbox', 'deck'];
@@ -14,6 +15,7 @@ export const CONCRETE_REGISTERS = ['editorial', 'swiss', 'rams', 'daylight', 'ro
 export const LAYOUTS = ['auto', 'monograph', 'broadsheet', 'cockpit'];
 export const THEMES = ['light', 'dark', 'system'];
 export const RESPOND_MODES = ['bridge_first', 'copy_only'];
+export const TRIGGER_POLICIES = ['proactive', 'explicit'];
 
 export const MODE_META = {
   smart: {
@@ -98,6 +100,7 @@ export const DEFAULT_CONFIG = {
   tasteNotes: [],
   defaultTheme: 'light',
   respondMode: 'bridge_first',
+  triggerPolicy: 'proactive',
   autoOpenBrowser: true,
   autoLearnPriority: true,
   modeUsage: {
@@ -162,6 +165,7 @@ export function migrateConfig(raw) {
   if (!LAYOUTS.includes(merged.defaultLayout)) merged.defaultLayout = 'auto';
   if (!THEMES.includes(merged.defaultTheme)) merged.defaultTheme = 'light';
   if (!RESPOND_MODES.includes(merged.respondMode)) merged.respondMode = 'bridge_first';
+  if (!TRIGGER_POLICIES.includes(merged.triggerPolicy)) merged.triggerPolicy = 'proactive';
 
   // Ensure modePriority contains all concrete modes cleanly without duplicates
   const seen = new Set();
@@ -230,7 +234,39 @@ export function saveConfig(patch) {
   }
   const cfgPath = path.join(ensureHomeDir(), 'config.json');
   atomicWriteJson(cfgPath, next);
+  if (patch && 'triggerPolicy' in patch) {
+    syncPluginRulesIfInstalled(next.triggerPolicy);
+  }
   return next;
+}
+
+export function saveWorkDraftState(workId, draftState) {
+  const safeId = String(workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeId) return null;
+  const dir = path.join(ensureHomeDir(), 'drafts');
+  const filePath = path.join(dir, `${safeId}.json`);
+  const payload = {
+    workId: safeId,
+    updatedAt: new Date().toISOString(),
+    decisions: draftState?.decisions || {},
+    notes: draftState?.notes || {},
+    comments: Array.isArray(draftState?.comments) ? draftState.comments : [],
+    schemaEdits: draftState?.schemaEdits || {},
+  };
+  atomicWriteJson(filePath, payload);
+  return payload;
+}
+
+export function loadWorkDraftState(workId) {
+  const safeId = String(workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeId) return null;
+  const filePath = path.join(ensureHomeDir(), 'drafts', `${safeId}.json`);
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 export function recordModeUsage(mode) {

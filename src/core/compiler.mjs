@@ -231,6 +231,38 @@ function buildMainContentHtml(ir, baseDir) {
     </div>`;
 }
 
+/**
+ * Compile ONLY the mountable stage HTML fragment + runtime metadata (for Zero-iframe MCP App Shell).
+ */
+export function compileStageFragment(source, options = {}) {
+  const t0 = performance.now();
+  const parsed = parseManuscript(source);
+  const ir = normalizeIR(parsed, options);
+  const validation = validateIR(ir);
+  if (!validation.ok && !options.allowErrors) {
+    return { ok: false, ir, validation, mainHtml: '', meta: null, compileMs: Math.round(performance.now() - t0) };
+  }
+  const baseDir = options.baseDir || '';
+  const mainHtml = buildMainContentHtml(ir, baseDir);
+  const hasBento = (ir.blocks || []).some((b) => (b.span && b.span < 12) || b.panel);
+  const meta = {
+    workId: ir.id,
+    title: ir.meta.title,
+    subtitle: ir.meta.subtitle,
+    mode: ir.style.mode,
+    register: ir.style.register,
+    layout: ir.style.layout || 'monograph',
+    theme: ir.style.theme,
+    initialView: ir.style.initialView === 'deck' ? 'deck' : 'read',
+    bridgeUrl: ir.bridgeUrl || '',
+    respondMode: ir.style.respondMode || 'bridge_first',
+    askCount: ir.askCount,
+    blockCount: (ir.blocks || []).length,
+    hasBento,
+  };
+  return { ok: true, ir, validation, meta, mainHtml, hasBento, compileMs: Math.round(performance.now() - t0) };
+}
+
 export function compileManuscript(source, options = {}) {
   const t0 = performance.now();
   const parsed = parseManuscript(source);

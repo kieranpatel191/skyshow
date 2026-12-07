@@ -555,22 +555,35 @@ function mount3DScene(container, getParams) {
     if (!rafId && inViewport && !document.hidden) rafId = requestAnimationFrame(() => drawFrame(true));
   }
 
+  let io = null;
+  let destroyed = false;
   if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver((entries) => {
+    io = new IntersectionObserver((entries) => {
+      if (destroyed) return;
       inViewport = entries[0]?.isIntersecting ?? true;
       if (inViewport) ensureLoop();
       else if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     }, { threshold: 0.05 });
     io.observe(canvas);
   }
-  document.addEventListener('visibilitychange', () => {
+  const onVisChange = () => {
+    if (destroyed) return;
     if (!document.hidden && inViewport) ensureLoop();
     else if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-  });
+  };
+  document.addEventListener('visibilitychange', onVisChange);
 
   drawFrame(false);
   ensureLoop();
-  return { redraw: () => drawFrame(false) };
+  return {
+    redraw: () => { if (!destroyed) drawFrame(false); },
+    destroy: () => {
+      destroyed = true;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      io?.disconnect();
+      document.removeEventListener('visibilitychange', onVisChange);
+    },
+  };
 }
 `;
 }
