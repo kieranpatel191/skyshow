@@ -109,7 +109,10 @@ test('MCP stdio server handles MCP Apps resources, entrypoints, app-only tools &
     const appLoadTool = tools.find((t) => t.name === 'skyshow_app_load_work');
     assert.equal(compileTool._meta.ui.resourceUri, 'ui://skyshow/studio.html');
     assert.equal(compileTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
-    assert.equal(studioTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'global');
+    assert.ok(studioTool._meta['com.google.antigravity/ui'].entrypoints.some((e) => e.type === 'global'));
+    assert.ok(studioTool._meta['com.google.antigravity/ui'].entrypoints.some((e) => e.type === 'aux_pane'));
+    const scanTool = tools.find((t) => t.name === 'skyshow_scan_repo');
+    assert.equal(scanTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
     assert.equal(inlineTool._meta.ui.resourceUri, 'ui://skyshow/studio.html');
     assert.deepEqual(appLoadTool._meta.ui.visibility, ['app']);
 

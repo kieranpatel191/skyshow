@@ -47,7 +47,17 @@ const AUX_PANE_META = {
 const GLOBAL_STUDIO_META = {
   ui: { resourceUri: APP_URI },
   'com.google.antigravity/ui': {
-    entrypoints: [{ type: 'global', title: 'SkyShow' }],
+    entrypoints: [
+      { type: 'aux_pane', title: 'SkyShow 工作台' },
+      { type: 'global', title: 'SkyShow' },
+    ],
+  },
+};
+
+const SCAN_PANE_META = {
+  ui: { resourceUri: APP_URI },
+  'com.google.antigravity/ui': {
+    entrypoints: [{ type: 'aux_pane', title: 'SkyShow 架构图' }],
   },
 };
 
@@ -145,7 +155,7 @@ export const TOOLS = [
     name: 'skyshow_scan_repo',
     title: 'SkyShow Repo Architecture',
     description:
-      'Scan a local code repository to produce an evidence-grounded architecture topology & diagnosis with clickable file:line refs, compiling directly to an interactive visualization.',
+      'Scan a local code repository to produce an evidence-grounded architecture topology & diagnosis with clickable file:line refs, compiling directly to an interactive visualization in the side pane.',
     inputSchema: {
       type: 'object',
       required: ['repoPath'],
@@ -155,7 +165,7 @@ export const TOOLS = [
         outputPath: { type: 'string' },
       },
     },
-    _meta: INLINE_UI_META,
+    _meta: SCAN_PANE_META,
   },
   {
     name: 'skyshow_read_feedback',
