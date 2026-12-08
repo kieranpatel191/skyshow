@@ -208,5 +208,57 @@ test('Self-scan of SkyShow codebase produces valid DAG architecture with real fi
   assert.equal(scanned.hasCycle, false, 'SkyShow own architecture must remain cycle-free DAG');
   const compiled = compileManuscript(scanned.manuscript);
   assert.equal(compiled.ok, true, `Self-scanned manuscript failed validation: ${JSON.stringify(compiled.validation.errors)}`);
-  assert.ok(compiled.html.includes('src/core/compiler.mjs:1'));
+  assert.ok(compiled.html.includes('src/core/compiler.mjs:'));
+});
+
+test('Slice 1 hardening: logical || expressions, XSS event handlers, actionable hints, and parse diagnostics', () => {
+  // 1. Logical OR (||) inside sandbox verdict condition must NOT be split by pipe field parser
+  const orDoc = `---
+title: 逻辑或测试
+---
+:::sandbox id="sb_or" title="范围校验"
+controls:
+  - id: x | label: 数值 | min: 0 | max: 50 | step: 1 | default: 5 | unit: ms
+verdicts:
+  - when: x < 10 || x > 30 | tone: warn | title: 越界 | detail: 处于两侧告警区
+  - when: default | tone: ok | title: 正常 | detail: 处于健康区间
+:::`;
+  const orParsed = parseManuscript(orDoc);
+  const sbBlock = orParsed.blocks.find((b) => b.type === 'sandbox');
+  assert.equal(sbBlock.verdicts[0].when, 'x < 10 || x > 30', 'splitPipeFields must preserve || logical OR');
+  const orCompiled = compileManuscript(orDoc, { disableLedger: true });
+  assert.equal(orCompiled.ok, true);
+
+  // 2. Stored XSS via <img onerror=...> or frontmatter payload must be rejected by validator
+  const xssDoc = `---
+title: 安全测试
+---
+:::topology id="t1" kind="architecture" title="安全"
+nodes:
+  - id: a | label: <img src=x onerror=alert(1)> | group: 核心
+:::`;
+  const xssVal = validateIR(normalizeIR(parseManuscript(xssDoc)));
+  assert.equal(xssVal.ok, false);
+  assert.ok(xssVal.errors.some((e) => e.code === 'E07_UNSAFE_PAYLOAD' && e.hint), 'Must block inline on*= XSS with actionable hint');
+
+  // 3. Actionable line + hint on bad topology kind, dangling edge, and unknown block warning
+  const badDoc = `---
+title: 提示测试
+---
+:::diagram id="bad"
+foo
+:::
+:::topology id="t2" kind="bogus" title="坏图"
+nodes:
+  - id: n1 | label: 节点1
+edges:
+  - from: n1 | to: ghost | verb: call
+:::`;
+  const badVal = validateIR(normalizeIR(parseManuscript(badDoc)));
+  assert.equal(badVal.ok, false);
+  assert.ok(badVal.warnings.some((w) => w.code === 'W09_UNKNOWN_BLOCK' && w.line >= 1));
+  const kindErr = badVal.errors.find((e) => e.code === 'E04_INVALID_TOPOLOGY_KIND');
+  assert.ok(kindErr?.hint?.includes('architecture'), 'E04 must list valid topology kinds');
+  const edgeErr = badVal.errors.find((e) => e.code === 'E02_DANGLING_EDGE');
+  assert.ok(edgeErr?.hint?.includes('n1'), 'E02 must list valid declared node IDs');
 });

@@ -64,7 +64,7 @@ export function renderSandbox(block) {
     .join('');
 
   const preset = block.scene3d?.preset || 'espresso-machine';
-  const supportsPull = preset === 'espresso-machine' || preset === 'cutaway-machine';
+  const supportsPull = preset === 'espresso-machine';
   const scene3dHtml = block.scene3d
     ? `<div class="sky-3d-stage" data-scene3d-wrap data-scene-preset="${escHtml(preset)}">
         <div class="sky-3d-head">

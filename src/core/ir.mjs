@@ -61,6 +61,7 @@ export function normalizeIR(parsed, options = {}) {
     style: resolved,
     bridgeUrl: options.bridgeUrl || '',
     askCount: askIds.length,
+    parseWarnings: Array.isArray(parsed.parseWarnings) ? parsed.parseWarnings : [],
     blocks,
   };
 }

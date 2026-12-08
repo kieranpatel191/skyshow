@@ -163,23 +163,36 @@ function makeHostBridge(workMeta) {
         }
       : null,
     openFileRef: async (refStr) => {
-      const cleanRel = String(refStr || '').replace(/:\d+$/, '').trim();
+      const raw = String(refStr || '').trim();
+      const lineMatch = raw.match(/:(\d+)$/);
+      const lineNum = lineMatch ? Number(lineMatch[1]) : null;
+      const cleanRel = raw.replace(/:\d+$/, '').trim();
       if (!cleanRel) return;
       const baseRoot = workMeta?.workspaceRoot || appState.workspaceRoot || '';
-      const absPath = cleanRel.startsWith('/') ? cleanRel : (baseRoot ? `${baseRoot.replace(/\/$/, '')}/${cleanRel}` : '');
+      const isAbs = cleanRel.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(cleanRel);
+      const absPath = isAbs
+        ? cleanRel
+        : (baseRoot ? `${baseRoot.replace(/[\\/]+$/, '')}/${cleanRel.replace(/^[\\/]+/, '')}` : '');
       if (!absPath) {
-        shellToast(`参考路径：${refStr}`);
+        try { await navigator.clipboard?.writeText(raw); } catch {}
+        shellToast(`已复制源码路径：${raw}`);
         return;
       }
-      const uri = `file://${encodeURI(absPath)}`;
+      const norm = absPath.replace(/\\/g, '/');
+      const uriPath = /^[a-zA-Z]:\//.test(norm) ? `/${norm}` : norm;
+      const uri = `file://${encodeURI(uriPath)}${lineNum ? `#L${lineNum}` : ''}`;
       try {
         const res = await app.request(
           { method: 'com.google.antigravity/toggle-aux-pane', params: { tabType: 'fileView', uri } },
           z.object({ isError: z.boolean().optional() }).passthrough()
         );
-        if (res?.isError) shellToast(`文件未在当前工作区找到：${cleanRel}`);
+        if (res?.isError) {
+          try { await navigator.clipboard?.writeText(raw); } catch {}
+          shellToast(`已复制路径（工作区未找到）：${raw}`);
+        }
       } catch {
-        shellToast(`源码位置：${refStr}`);
+        try { await navigator.clipboard?.writeText(raw); } catch {}
+        shellToast(`已复制源码位置：${raw}`);
       }
     },
     onDraftChange: (draft) => {
@@ -629,23 +642,8 @@ function bindShellControls() {
     }
   });
 
-  // Rail tabs
-  document.querySelectorAll('[data-shell-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const t = btn.dataset.shellTab;
-      if (t === 'settings') openSettingsTab();
-      else if (t === 'inbox') openInboxTab();
-      else {
-        appState.tab = 'canvas';
-        syncNavTabs();
-        if (appState.activePayload) mountStagePayload(appState.activePayload);
-        else loadAndMountWork(appState.activeWorkId || '');
-      }
-    });
-  });
-
-  // Back-to-canvas button (visible in Settings / Inbox) — restores exact canvas scroll position!
-  $('topBackCanvasBtn')?.addEventListener('click', () => {
+  // Rail tabs — preserve mounted live DOM & unsaved edits on returning to canvas!
+  function returnToCanvas() {
     appState.tab = 'canvas';
     syncNavTabs();
     const viewWrap = $('canvasViewWrap');
@@ -660,7 +658,19 @@ function bindShellControls() {
     } else {
       loadAndMountWork(appState.activeWorkId || '');
     }
+  }
+
+  document.querySelectorAll('[data-shell-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const t = btn.dataset.shellTab;
+      if (t === 'settings') openSettingsTab();
+      else if (t === 'inbox') openInboxTab();
+      else returnToCanvas();
+    });
   });
+
+  // Back-to-canvas button (visible in Settings / Inbox) — restores exact canvas scroll position!
+  $('topBackCanvasBtn')?.addEventListener('click', returnToCanvas);
 
   // Settings / Inbox entries inside More popover (for narrow side pane where rail is hidden!)
   $('menuOpenSettingsBtn')?.addEventListener('click', () => openSettingsTab());
@@ -691,7 +701,7 @@ function bindShellControls() {
     $('shellDeckToggleBtn').textContent = next === 'deck' ? '切回长页阅读' : '进入 16:9 幻灯片';
   });
 
-  // Export menu actions
+  // Export menu actions — reveal exact output path & copy path cleanly to clipboard!
   document.querySelectorAll('[data-shell-export]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       closeMenus();
@@ -700,7 +710,9 @@ function bindShellControls() {
       shellToast('正在导出文件…');
       const res = await callAppTool('skyshow_app_export', { workId: appState.activeWorkId, format: fmt });
       if (res?.ok) {
-        shellToast(`已导出：${res.filename || res.outputPath}`);
+        const savedPath = res.outputPath || res.filename || '';
+        try { await navigator.clipboard?.writeText(savedPath); } catch {}
+        shellToast(`已保存到 ${savedPath}（路径已复制）`);
       } else {
         shellToast(res?.error || '导出未完成');
       }

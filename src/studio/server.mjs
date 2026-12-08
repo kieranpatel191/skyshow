@@ -58,15 +58,32 @@ function readJsonBody(req) {
   });
 }
 
-function sendJson(res, status, data) {
+const LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+
+function resolveCorsOrigin(req, pathname) {
+  const origin = req.headers.origin;
+  if (!origin) return '';
+  if (LOCAL_ORIGIN_RE.test(origin)) return origin;
+  // Allow local exported file:// HTML artifacts (Origin: "null") to POST feedback ONLY to /api/respond
+  if (origin === 'null' && pathname === '/api/respond' && (req.method === 'POST' || req.method === 'OPTIONS')) {
+    return 'null';
+  }
+  return null;
+}
+
+function sendJson(res, status, data, corsOrigin = '') {
   const body = JSON.stringify(data, null, 2);
-  res.writeHead(status, {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  });
+    Vary: 'Origin',
+  };
+  if (corsOrigin) {
+    headers['Access-Control-Allow-Origin'] = corsOrigin;
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS';
+    headers['Access-Control-Allow-Headers'] = 'Content-Type';
+  }
+  res.writeHead(status, headers);
   res.end(body);
 }
 
@@ -971,13 +988,18 @@ export function startStudioServer(options = {}) {
   const extraSourceDirs = options.sourceDirs || [];
 
   const server = http.createServer(async (req, res) => {
-    if (req.method === 'OPTIONS') {
-      sendJson(res, 204, {});
+    const u = new URL(req.url || '/', `http://${host}:${port}`);
+    const pathname = decodeURIComponent(u.pathname);
+    const corsOrigin = resolveCorsOrigin(req, pathname);
+    if (corsOrigin === null) {
+      sendJson(res, 403, { ok: false, error: 'Cross-origin access to local SkyShow Studio is forbidden.' });
       return;
     }
 
-    const u = new URL(req.url || '/', `http://${host}:${port}`);
-    const pathname = decodeURIComponent(u.pathname);
+    if (req.method === 'OPTIONS') {
+      sendJson(res, 204, {}, corsOrigin);
+      return;
+    }
 
     try {
       if (pathname === '/' && req.method === 'GET') {
@@ -1035,7 +1057,7 @@ export function startStudioServer(options = {}) {
       if (pathname === '/api/respond' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const saved = appendFeedback(body);
-        sendJson(res, 200, { ok: true, id: saved.id, receivedAt: saved.receivedAt });
+        sendJson(res, 200, { ok: true, id: saved.id, receivedAt: saved.receivedAt }, corsOrigin);
         return;
       }
 

@@ -31,6 +31,15 @@ import { startMcpStdioServer } from '../src/mcp/server.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
+const PKG_VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version || '2.0.1';
+  } catch {
+    return '2.0.1';
+  }
+})();
+
+const SHORT_FLAGS = { o: 'out', f: 'format', p: 'port', m: 'mode', r: 'register', t: 'theme', h: 'help', v: 'version' };
 
 function parseArgs(argv) {
   const pos = [];
@@ -44,9 +53,14 @@ function parseArgs(argv) {
       } else {
         const k = a.slice(2);
         const next = argv[i + 1];
-        if (!next || next.startsWith('--')) flags[k] = true;
+        if (!next || next.startsWith('-')) flags[k] = true;
         else { flags[k] = next; i++; }
       }
+    } else if (a.startsWith('-') && a.length === 2 && SHORT_FLAGS[a[1]]) {
+      const k = SHORT_FLAGS[a[1]];
+      const next = argv[i + 1];
+      if (k === 'help' || k === 'version' || !next || next.startsWith('-')) flags[k] = true;
+      else { flags[k] = next; i++; }
     } else {
       pos.push(a);
     }
@@ -61,14 +75,15 @@ function openUrl(target) {
 }
 
 function printHelp() {
-  console.log(`SkyShow v0.1.0 — 极简语义源稿 -> 博物馆级离线交互 HTML
+  console.log(`SkyShow v${PKG_VERSION} — 极简语义源稿 -> 博物馆级离线交互 HTML
 
 用法:
-  skyshow compile <file.skyshow.md> [--out <out.html>] [--mode ...] [--register ...] [--theme ...]
+  skyshow compile <file.skyshow.md> [-o|--out <out.html>] [--mode ...] [--register ...] [--theme ...]
+  skyshow build   <file.skyshow.md> [-o|--out <out.html>]   (compile 别名)
   skyshow validate <file.skyshow.md>
-  skyshow scan <repoDir> [--out <out.html>]
+  skyshow scan <repoDir> [-o|--out <out.html>]
   skyshow audit <file.html> [--shots <dir>]
-  skyshow export <file> --format pptx|pdf|deck-pdf|png|md|deck-frames --out <path>
+  skyshow export <file> --format pptx|pdf|deck-pdf|png|md|deck-frames -o|--out <path>
   skyshow config [show | set <key> <val>] [--json]
   skyshow taste [list | add "<品味原话>" [--scope global|plan|...]]
   skyshow ledger
@@ -82,6 +97,11 @@ function printHelp() {
 async function main() {
   const { pos, flags } = parseArgs(process.argv.slice(2));
   const cmd = pos[0];
+
+  if (flags.version || cmd === '--version') {
+    console.log(`skyshow v${PKG_VERSION}`);
+    return;
+  }
 
   if (!cmd || cmd === 'help' || flags.help) {
     printHelp();
@@ -151,7 +171,7 @@ async function main() {
     return;
   }
 
-  if (cmd === 'compile') {
+  if (cmd === 'compile' || cmd === 'build') {
     const file = pos[1];
     if (!file) { console.error('请提供 .skyshow.md 文件路径'); process.exit(1); }
     const absFile = path.resolve(file);

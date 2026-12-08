@@ -6,6 +6,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
@@ -17,7 +19,127 @@ const CHROME_CANDIDATES = [
   '/usr/bin/google-chrome',
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
+  process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  process.env['PROGRAMFILES(X86)'] && path.join(process.env['PROGRAMFILES(X86)'], 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  process.env['PROGRAMFILES(X86)'] && path.join(process.env['PROGRAMFILES(X86)'], 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
 ].filter(Boolean);
+
+/**
+ * Minimal zero-dep RFC6455 text WebSocket client for Node 20 fallback (when global WebSocket is unavailable).
+ */
+function openCdpWebSocket(wsUrl) {
+  if (typeof globalThis.WebSocket === 'function') {
+    const ws = new globalThis.WebSocket(wsUrl);
+    return new Promise((resolve, reject) => {
+      ws.addEventListener('open', () => resolve({
+        send: (data) => ws.send(data),
+        onMessage: (fn) => ws.addEventListener('message', (e) => fn(String(e.data))),
+        close: () => { try { ws.close(); } catch {} },
+      }), { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+  }
+  return new Promise((resolve, reject) => {
+    const u = new URL(wsUrl);
+    const key = crypto.randomBytes(16).toString('base64');
+    const req = http.request({
+      host: u.hostname,
+      port: Number(u.port) || 80,
+      path: `${u.pathname}${u.search}`,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': key,
+      },
+    });
+    req.on('error', reject);
+    req.on('upgrade', (_res, socket, head) => {
+      const listeners = [];
+      let buf = Buffer.isBuffer(head) ? head : Buffer.alloc(0);
+      let fragChunks = [];
+      const processFrames = () => {
+        while (buf.length >= 2) {
+          const fin = (buf[0] & 0x80) !== 0;
+          const opcode = buf[0] & 0x0f;
+          const masked = (buf[1] & 0x80) !== 0;
+          let len = buf[1] & 0x7f;
+          let off = 2;
+          if (len === 126) {
+            if (buf.length < 4) return;
+            len = buf.readUInt16BE(2);
+            off = 4;
+          } else if (len === 127) {
+            if (buf.length < 10) return;
+            len = Number(buf.readBigUInt64BE(2));
+            off = 10;
+          }
+          const total = off + (masked ? 4 : 0) + len;
+          if (buf.length < total) return;
+          let payload = buf.subarray(off + (masked ? 4 : 0), total);
+          if (masked) {
+            const mask = buf.subarray(off, off + 4);
+            payload = Buffer.from(payload);
+            for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+          }
+          buf = buf.subarray(total);
+          if (opcode === 0x8) { socket.end(); return; }
+          if (opcode === 0x9) {
+            // Pong
+            const pong = Buffer.alloc(6 + payload.length);
+            pong[0] = 0x8a; pong[1] = 0x80 | Math.min(125, payload.length);
+            payload.copy(pong, 6, 0, Math.min(125, payload.length));
+            socket.write(pong);
+            continue;
+          }
+          if (opcode === 0x1 || opcode === 0x0) {
+            fragChunks.push(payload);
+            if (fin) {
+              const text = Buffer.concat(fragChunks).toString('utf8');
+              fragChunks = [];
+              for (const fn of listeners) fn(text);
+            }
+          }
+        }
+      };
+      socket.on('data', (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        processFrames();
+      });
+      if (buf.length) processFrames();
+      resolve({
+        send: (text) => {
+          const data = Buffer.from(String(text), 'utf8');
+          const mask = crypto.randomBytes(4);
+          let hdr;
+          if (data.length < 126) {
+            hdr = Buffer.alloc(6);
+            hdr[0] = 0x81; hdr[1] = 0x80 | data.length;
+            mask.copy(hdr, 2);
+          } else if (data.length < 65536) {
+            hdr = Buffer.alloc(8);
+            hdr[0] = 0x81; hdr[1] = 0x80 | 126;
+            hdr.writeUInt16BE(data.length, 2);
+            mask.copy(hdr, 4);
+          } else {
+            hdr = Buffer.alloc(14);
+            hdr[0] = 0x81; hdr[1] = 0x80 | 127;
+            hdr.writeBigUInt64BE(BigInt(data.length), 2);
+            mask.copy(hdr, 10);
+          }
+          const out = Buffer.alloc(data.length);
+          for (let i = 0; i < data.length; i++) out[i] = data[i] ^ mask[i & 3];
+          socket.write(Buffer.concat([hdr, out]));
+        },
+        onMessage: (fn) => listeners.push(fn),
+        close: () => { try { socket.destroy(); } catch {} },
+      });
+    });
+    req.end();
+  });
+}
 
 export function findChromeBinary() {
   for (const p of CHROME_CANDIDATES) {
@@ -73,18 +195,15 @@ export async function withHeadlessChrome(fn) {
       throw new Error('No debuggable Chrome page target found');
     }
 
-    const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve, { once: true });
-      ws.addEventListener('error', reject, { once: true });
-    });
+    const ws = await openCdpWebSocket(pageTarget.webSocketDebuggerUrl);
 
     let seq = 1;
     const pending = new Map();
     const events = [];
+    const eventWaiters = new Map();
 
-    ws.addEventListener('message', (evt) => {
-      const msg = JSON.parse(String(evt.data));
+    ws.onMessage((raw) => {
+      const msg = JSON.parse(raw);
       if (msg.id && pending.has(msg.id)) {
         const { resolve, reject } = pending.get(msg.id);
         pending.delete(msg.id);
@@ -92,8 +211,21 @@ export async function withHeadlessChrome(fn) {
         else resolve(msg.result);
       } else if (msg.method) {
         events.push(msg);
+        const w = eventWaiters.get(msg.method);
+        if (w) {
+          eventWaiters.delete(msg.method);
+          w.forEach((fn) => fn(msg.params));
+        }
       }
     });
+
+    const waitEvent = (name, timeoutMs = 4000) =>
+      new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), timeoutMs);
+        const list = eventWaiters.get(name) || [];
+        list.push((p) => { clearTimeout(timer); resolve(p); });
+        eventWaiters.set(name, list);
+      });
 
     const send = (method, params = {}) =>
       new Promise((resolve, reject) => {
@@ -115,8 +247,10 @@ export async function withHeadlessChrome(fn) {
     };
 
     const navigate = async (targetUrl) => {
+      const loaded = waitEvent('Page.loadEventFired', 3500);
       await send('Page.navigate', { url: targetUrl });
-      await new Promise((r) => setTimeout(r, 450));
+      await loaded;
+      await new Promise((r) => setTimeout(r, 220));
     };
 
     const setViewport = async (width, height, deviceScaleFactor = 2) => {

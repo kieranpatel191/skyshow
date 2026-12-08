@@ -2,6 +2,15 @@
 const reduceMotionMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const prefersReducedMotion = () => Boolean(reduceMotionMQ?.matches);
 
+function escClientHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function bootSkyShowRuntime(inputMeta, HOST = null) {
   if (typeof window.__SKYSHOW_CLEANUP__ === 'function') {
     try { window.__SKYSHOW_CLEANUP__(); } catch {}
@@ -27,10 +36,13 @@ const state = {
   respondState: 'IDLE',
 };
 let draftTimer = null;
+cleanups.push(() => { clearTimeout(draftTimer); draftTimer = null; });
 function scheduleDraftPersist() {
   if (!HOST || typeof HOST.onDraftChange !== 'function') return;
+  const activeWorkId = META.workId;
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
+    if (sig.aborted) return;
     const schemaEdits = {};
     document.querySelectorAll('.sky-schema-edit').forEach((ta) => {
       if (ta.dataset.schemaId && ta.value.trim() !== (ta.dataset.schemaOrig || '').trim()) {
@@ -38,11 +50,12 @@ function scheduleDraftPersist() {
       }
     });
     HOST.onDraftChange({
-      workId: META.workId,
+      workId: activeWorkId,
       decisions: state.decisions,
       notes: state.notes,
       comments: state.comments,
       schemaEdits,
+      sandboxSnapshots: state.sandboxSnapshots,
     });
   }, 260);
 }
@@ -90,24 +103,29 @@ document.querySelectorAll('[data-seg]').forEach((seg) => {
   window.addEventListener('resize', () => syncSegmented(seg, false), { passive: true, signal: sig });
 });
 
-/* --- 0.5 Quiet Reading Progress Hairline (Read Mode) --- */
+/* --- 0.5 Quiet Reading Progress Hairline (Read Mode · supports both window & MCP App scroll container) --- */
 const readProgressEl = document.querySelector('[data-read-progress]');
+const scrollHost = document.getElementById('shellMainScroll') || null;
 if (readProgressEl) {
   let rpRaf = null;
+  cleanups.push(() => { if (rpRaf) cancelAnimationFrame(rpRaf); });
   const syncReadProgress = () => {
     rpRaf = null;
-    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    if (maxScroll < 120 || window.scrollY < 32) {
+    const curY = scrollHost ? scrollHost.scrollTop : window.scrollY;
+    const maxScroll = scrollHost
+      ? Math.max(0, scrollHost.scrollHeight - scrollHost.clientHeight)
+      : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (maxScroll < 120 || curY < 32) {
       readProgressEl.classList.remove('is-visible');
       readProgressEl.style.transform = 'scaleX(0)';
       return;
     }
-    const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+    const ratio = Math.max(0, Math.min(1, curY / maxScroll));
     readProgressEl.classList.add('is-visible');
     readProgressEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
   };
   const onScroll = () => { if (!rpRaf) rpRaf = requestAnimationFrame(syncReadProgress); };
-  window.addEventListener('scroll', onScroll, { passive: true, signal: sig });
+  (scrollHost || window).addEventListener('scroll', onScroll, { passive: true, signal: sig });
   window.addEventListener('resize', onScroll, { passive: true, signal: sig });
 }
 
@@ -236,12 +254,13 @@ function setView(v) {
   document.querySelectorAll('[data-seg]').forEach((seg) => syncSegmented(seg, true));
   if (state.view === 'deck') {
     syncDeck(0);
-    window.scrollTo({ top: 0, behavior: 'instant' });
+    if (scrollHost) scrollHost.scrollTop = 0;
+    else window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
 
 document.querySelectorAll('[data-view-btn]').forEach((btn) => {
-  btn.addEventListener('click', () => setView(btn.dataset.viewBtn));
+  btn.addEventListener('click', () => setView(btn.dataset.viewBtn), { signal: sig });
 });
 document.querySelector('[data-deck-prev]')?.addEventListener('click', () => {
   if (state.slideIdx > 0) {
@@ -382,7 +401,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     };
     const path = bfs(false) || bfs(true);
     if (!path) {
-      setInspector(`<span><strong>${nodesMap.get(fromId)?.label || fromId}</strong> 与 <strong>${nodesMap.get(toId)?.label || toId}</strong> 之间无连通路径。</span>`);
+      setInspector(`<span><strong>${escClientHtml(nodesMap.get(fromId)?.label || fromId)}</strong> 与 <strong>${escClientHtml(nodesMap.get(toId)?.label || toId)}</strong> 之间无连通路径。</span>`);
       probeStart = null;
       return;
     }
@@ -402,7 +421,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       el.classList.toggle('is-active', hit);
       el.classList.toggle('is-dim', !hit);
     });
-    const chain = path.map((id) => nodesMap.get(id)?.label || id).join(' → ');
+    const chain = path.map((id) => escClientHtml(nodesMap.get(id)?.label || id)).join(' → ');
     setInspector(`<span><strong>最短路径（${path.length - 1} 跳）</strong>：${chain}</span><span class="sky-ref-chip">再点任意节点重测</span>`);
     probeStart = null;
   }
@@ -475,7 +494,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       el.classList.toggle('is-active', hit);
       el.classList.toggle('is-dim', edgeSet.size > 0 ? !hit : (anyFocus && !hit));
     });
-    setInspector(`<span><strong>${sc.title}</strong> — ${sc.note || ''}</span>`);
+    setInspector(`<span><strong>${escClientHtml(sc.title)}</strong> — ${escClientHtml(sc.note || '')}</span>`);
   }
 
   scenBtns.forEach((b) => b.addEventListener('click', () => applyScenario(Number(b.dataset.topoScenario))));
@@ -489,7 +508,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
           el.classList.remove('is-dim');
         });
         edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
-        setInspector(`<span>已选起点 <strong>${nodesMap.get(nodeId)?.label || nodeId}</strong> — 请继续点击目标终点节点…</span>`);
+        setInspector(`<span>已选起点 <strong>${escClientHtml(nodesMap.get(nodeId)?.label || nodeId)}</strong> — 请继续点击目标终点节点…</span>`);
         return;
       }
       if (probeStart === nodeId) {
@@ -547,10 +566,16 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
 
     const node = nodesMap.get(nodeId);
     if (node) {
-      const refHtml = node.ref ? `<span class="sky-ref-chip">${node.ref}</span>` : '';
+      const refHtml = node.ref
+        ? `<button type="button" class="sky-call-ref" data-topo-ref-jump="${escClientHtml(node.ref)}" title="跳转或复制源码位置">${escClientHtml(node.ref)}</button>`
+        : '';
       setInspector(
-        `<span><strong>${node.label}</strong>（${node.group || '核心'}）· ${node.detail || '关联节点共 ' + reachable.size + ' 个'}</span>${refHtml}`
+        `<span><strong>${escClientHtml(node.label)}</strong>（${escClientHtml(node.group || '核心')}）· ${escClientHtml(node.detail || '关联节点共 ' + reachable.size + ' 个')}</span>${refHtml}`
       );
+      inspector?.querySelector('[data-topo-ref-jump]')?.addEventListener('click', (e) => {
+        const ref = e.currentTarget.dataset.topoRefJump;
+        if (ref) triggerFileRefJump(ref);
+      });
     }
   }
 
@@ -580,7 +605,7 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       el.classList.toggle('is-dim', !match);
     });
     stepBtns.forEach((b, i) => b.classList.toggle('is-current', i === stepIdx));
-    setInspector(`<span><strong>${stepIdx + 1}/${steps.length} · ${st.title}</strong> — ${st.note || ''}</span>`);
+    setInspector(`<span><strong>${stepIdx + 1}/${steps.length} · ${escClientHtml(st.title)}</strong> — ${escClientHtml(st.note || '')}</span>`);
   }
 
   nodeEls.forEach((el) => {
@@ -625,7 +650,9 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     }, 1800);
   });
 
-  // Live SVG path flow particles (follows exact getPointAtLength geometry; zero CPU offscreen / reduced motion)
+  cleanups.push(stopPlay);
+
+  // Live SVG path flow particles (follows exact cached getPointAtLength geometry; zero CPU offscreen / reduced motion)
   if (particleLayer && edgeEls.length && !prefersReducedMotion()) {
     const svgNS = 'http://www.w3.org/2000/svg';
     const runners = edgeEls.slice(0, 14).map((edgeEl, i) => {
@@ -634,7 +661,9 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       dot.setAttribute('r', '2.7');
       dot.setAttribute('class', 'sky-flow-dot');
       particleLayer.appendChild(dot);
-      return { edgeEl, pathEl, dot, t: (i * 0.23) % 1 };
+      let cachedLen = 0;
+      try { cachedLen = pathEl && typeof pathEl.getTotalLength === 'function' ? pathEl.getTotalLength() : 0; } catch {}
+      return { edgeEl, pathEl, dot, t: (i * 0.23) % 1, len: cachedLen };
     });
     let vis = true;
     let pRaf = null;
@@ -642,11 +671,11 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       if (!vis || document.hidden || prefersReducedMotion()) { pRaf = null; return; }
       const hasAnyActive = edgeEls.some((el) => el.classList.contains('is-active'));
       for (const r of runners) {
-        if (!r.pathEl || typeof r.pathEl.getTotalLength !== 'function') continue;
+        if (!r.pathEl || typeof r.pathEl.getPointAtLength !== 'function') continue;
         const isAct = r.edgeEl.classList.contains('is-active');
         const show = hasAnyActive ? isAct : r.edgeEl.dataset.kind !== 'fallback';
         if (!show) { r.dot.style.opacity = '0'; continue; }
-        const len = r.pathEl.getTotalLength();
+        const len = r.len > 12 ? r.len : (r.len = r.pathEl.getTotalLength());
         if (len < 12) { r.dot.style.opacity = '0'; continue; }
         r.t = (r.t + (isAct ? 0.014 : 0.0055)) % 1;
         const pt = r.pathEl.getPointAtLength(r.t * len);
@@ -677,44 +706,46 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
 });
 
 /* --- 4. Plan Tree Smooth Disclosure, Call-Stack Jump & Reversible Schema Editing --- */
-document.querySelectorAll('[data-call-jump]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const ref = (btn.dataset.callJump || '').trim();
-    if (!ref) return;
-    const baseFile = ref.replace(/:\d+$/, '');
-    const targets = [...document.querySelectorAll('[data-claim-at]')];
-    const hit =
-      targets.find((el) => el.dataset.claimAt === ref) ||
-      targets.find((el) => (el.dataset.claimAt || '').startsWith(baseFile)) ||
-      targets.find((el) => ref.startsWith((el.dataset.claimAt || '').replace(/:\d+$/, '')));
-    if (!hit) {
-      if (HOST && typeof HOST.openFileRef === 'function') {
-        HOST.openFileRef(ref);
-      } else {
-        showToast(`未找到定位目标：${ref}`);
-      }
-      return;
-    }
-    // Expand target and all ancestor claims
-    let cur = hit;
-    while (cur) {
-      if (cur.classList?.contains('sky-claim')) {
-        cur.classList.remove('is-collapsed');
-        cur.querySelector(':scope > .sky-claim-head [data-claim-toggle]')?.setAttribute('aria-expanded', 'true');
-      }
-      cur = cur.parentElement;
-    }
-    hit.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-    hit.classList.remove('is-jump-flash');
-    void hit.offsetWidth;
-    hit.classList.add('is-jump-flash');
-    setTimeout(() => hit.classList.remove('is-jump-flash'), 1400);
+function triggerFileRefJump(refRaw) {
+  const ref = String(refRaw || '').trim();
+  if (!ref) return;
+  const baseFile = ref.replace(/:\d+$/, '');
+  const targets = [...document.querySelectorAll('[data-claim-at]')];
+  const hit =
+    targets.find((el) => el.dataset.claimAt === ref) ||
+    targets.find((el) => (el.dataset.claimAt || '').startsWith(baseFile)) ||
+    targets.find((el) => ref.startsWith((el.dataset.claimAt || '').replace(/:\d+$/, '')));
+  if (!hit) {
     if (HOST && typeof HOST.openFileRef === 'function') {
-      showToast(`已定位代码变更：${ref}`, () => HOST.openFileRef(ref));
-      const undoBtn = toastEl?.querySelector('.sky-toast-undo');
-      if (undoBtn) undoBtn.textContent = '在侧栏打开源码';
+      HOST.openFileRef(ref);
+    } else {
+      navigator.clipboard?.writeText(ref).catch(() => {});
+      showToast(`已复制源码路径：${ref}`);
     }
-  });
+    return;
+  }
+  let cur = hit;
+  while (cur) {
+    if (cur.classList?.contains('sky-claim')) {
+      cur.classList.remove('is-collapsed');
+      cur.querySelector(':scope > .sky-claim-head [data-claim-toggle]')?.setAttribute('aria-expanded', 'true');
+    }
+    cur = cur.parentElement;
+  }
+  hit.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  hit.classList.remove('is-jump-flash');
+  void hit.offsetWidth;
+  hit.classList.add('is-jump-flash');
+  setTimeout(() => hit.classList.remove('is-jump-flash'), 1400);
+  if (HOST && typeof HOST.openFileRef === 'function') {
+    showToast(`已定位代码变更：${ref}`, () => HOST.openFileRef(ref));
+    const undoBtn = toastEl?.querySelector('.sky-toast-undo');
+    if (undoBtn) undoBtn.textContent = '在侧栏打开源码';
+  }
+}
+
+document.querySelectorAll('[data-call-jump]').forEach((btn) => {
+  btn.addEventListener('click', () => triggerFileRefJump(btn.dataset.callJump));
 });
 document.querySelectorAll('[data-claim-toggle]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -871,6 +902,16 @@ if (HOST?.initialDraft) {
       syncSchemaDirty(ta);
     }
   });
+  // Re-render restored inline comments visibly back onto their original blocks!
+  if (state.comments.length) {
+    const commentBtns = [...document.querySelectorAll('[data-comment-target]')];
+    const fallbackHost = document.querySelector('.sky-main') || document.body;
+    state.comments.forEach((item) => {
+      const btn = commentBtns.find((b) => b.dataset.commentTarget === item.target);
+      const host = btn?.closest('.sky-exhibit, .sky-claim, .sky-section') || fallbackHost;
+      renderCommentPill(host, item);
+    });
+  }
 }
 
 askCards.forEach((card) => {
@@ -889,6 +930,7 @@ askCards.forEach((card) => {
   const noteInput = card.querySelector('[data-ask-note]');
   noteInput?.addEventListener('input', () => {
     state.notes[id] = noteInput.value.trim();
+    scheduleDraftPersist();
   });
 });
 
@@ -1257,8 +1299,8 @@ function syncCrossBlockResonance(sbId, env) {
           c.setAttribute('stroke', 'var(--canvas)');
           c.setAttribute('stroke-width', '1.8');
           dotsG.appendChild(c);
-          const shortLbl = String(s.label || '').split('（')[0].slice(0, 5);
-          summaries.push(`<span>${shortLbl} <strong>${yVal}${meta.yUnit || ''}</strong></span>`);
+          const shortLbl = escClientHtml(String(s.label || '').split('（')[0].slice(0, 5));
+          summaries.push(`<span>${shortLbl} <strong>${escClientHtml(yVal)}${escClientHtml(meta.yUnit || '')}</strong></span>`);
         }
       }
       const liveBar = wrap.querySelector('[data-chart-live-bar]');
@@ -1298,6 +1340,7 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
       tweenRaf = null;
     }
   }
+  cleanups.push(cancelTween);
 
   function solve(overrideValues = null) {
     const env = {};

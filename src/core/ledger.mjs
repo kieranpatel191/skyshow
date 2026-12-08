@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureHomeDir } from './config.mjs';
+import { ensureHomeDir, safeRenameSync } from './config.mjs';
 
 const LEDGER_LIMIT = 100;
 const TOPIC_ROTATION = {
@@ -56,9 +56,9 @@ export function recordLedgerEntry(entry) {
     recordedAt: new Date().toISOString(),
   };
   const next = [...existing.filter((x) => x.id !== record.id), record].slice(-LEDGER_LIMIT);
-  const tmp = `${file}.tmp.${process.pid}`;
+  const tmp = `${file}.tmp.${process.pid}.${Date.now().toString(36)}`;
   fs.writeFileSync(tmp, next.map((x) => JSON.stringify(x)).join('\n') + '\n', 'utf8');
-  fs.renameSync(tmp, file);
+  safeRenameSync(tmp, file);
   return record;
 }
 

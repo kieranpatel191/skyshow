@@ -1,9 +1,22 @@
 {
   "name": "skyshow",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Zero-dependency 1/8-token interactive visualization engine & native Antigravity MCP App sidebar plugin — compiles .skyshow.md into offline bespoke interactive HTML with 3D instruments, bidirectional causal resonance, interactive topology, decision trees, and 1-click chat roundtrip.",
   "type": "module",
   "license": "MIT",
+  "files": [
+    "bin/",
+    "src/",
+    "dist/app-shell.html",
+    "examples/",
+    "scripts/",
+    "skill/",
+    "install.sh",
+    "install.ps1",
+    "AGENT_INSTALL.md",
+    "README.md",
+    "LICENSE"
+  ],
   "author": {
     "name": "SkyShow Contributors",
     "url": "https://github.com/kieranpatel191/skyshow"

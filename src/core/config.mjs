@@ -126,12 +126,37 @@ export function ensureHomeDir() {
   return dir;
 }
 
+export function safeRenameSync(src, dest) {
+  let lastErr;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.renameSync(src, dest);
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES') && attempt < 4) {
+        // Windows AV/indexer file-lock brief retry without blocking event loop indefinitely
+        try {
+          fs.copyFileSync(src, dest);
+          fs.rmSync(src, { force: true });
+          return;
+        } catch (copyErr) {
+          lastErr = copyErr;
+        }
+      } else {
+        break;
+      }
+    }
+  }
+  throw lastErr;
+}
+
 export function atomicWriteJson(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
   const payload = JSON.stringify(data, null, 2) + '\n';
   fs.writeFileSync(tmp, payload, 'utf8');
-  fs.renameSync(tmp, filePath);
+  safeRenameSync(tmp, filePath);
 }
 
 /**
@@ -252,6 +277,7 @@ export function saveWorkDraftState(workId, draftState) {
     notes: draftState?.notes || {},
     comments: Array.isArray(draftState?.comments) ? draftState.comments : [],
     schemaEdits: draftState?.schemaEdits || {},
+    sandboxSnapshots: draftState?.sandboxSnapshots && typeof draftState.sandboxSnapshots === 'object' ? draftState.sandboxSnapshots : {},
   };
   atomicWriteJson(filePath, payload);
   return payload;

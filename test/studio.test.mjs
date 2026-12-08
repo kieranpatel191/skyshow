@@ -83,6 +83,28 @@ test('Studio HTTP server supports preference persistence, live compile, and Resp
     assert.equal(diag.ok, true);
     assert.equal(diag.preferredMode, 'sandbox');
     assert.ok(diag.ledgerCount >= 1);
+
+    // 6. Security: cross-origin browser requests must be rejected with 403 Forbidden
+    const evilRes = await fetch(`${studio.url}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ triggerPolicy: 'explicit' }),
+    });
+    assert.equal(evilRes.status, 403, 'Cross-origin requests to Studio must be rejected');
+
+    // Local file:// (Origin: null) is permitted ONLY on POST /api/respond (rejected on /api/config)
+    const nullCfgRes = await fetch(`${studio.url}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Origin: 'null' },
+      body: JSON.stringify({ triggerPolicy: 'explicit' }),
+    });
+    assert.equal(nullCfgRes.status, 403, 'Origin: null must be rejected on /api/config');
+    const nullRespondRes = await fetch(`${studio.url}/api/respond`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'null' },
+      body: JSON.stringify({ workId: 'studio-live-1', markdown: 'from file://' }),
+    });
+    assert.equal(nullRespondRes.status, 200, 'Origin: null must still work on POST /api/respond');
   } finally {
     studio.server.closeAllConnections?.();
     studio.server.close();

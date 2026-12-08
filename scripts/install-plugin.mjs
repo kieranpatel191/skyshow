@@ -106,28 +106,46 @@ function main() {
   fs.mkdirSync(path.join(dest, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(dest, 'assets', 'logo.svg'), LOGO_SVG, 'utf8');
 
-  // 4. Copy zero-runtime-dep engine into runtime/
-  fs.rmSync(runtimeDir, { recursive: true, force: true });
+  // 4. Copy zero-runtime-dep engine into runtime/ (with Windows EBUSY tolerance)
+  try {
+    fs.rmSync(runtimeDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 120 });
+  } catch {
+    // Overwrite in place if a running MCP handle temporarily locks directory deletion on Windows
+  }
   fs.mkdirSync(path.join(runtimeDir, 'dist'), { recursive: true });
-  fs.cpSync(path.join(ROOT, 'bin'), path.join(runtimeDir, 'bin'), { recursive: true });
-  fs.cpSync(path.join(ROOT, 'src'), path.join(runtimeDir, 'src'), { recursive: true });
-  fs.cpSync(path.join(ROOT, 'examples'), path.join(runtimeDir, 'examples'), { recursive: true });
+  fs.cpSync(path.join(ROOT, 'bin'), path.join(runtimeDir, 'bin'), { recursive: true, force: true });
+  fs.cpSync(path.join(ROOT, 'src'), path.join(runtimeDir, 'src'), { recursive: true, force: true });
+  fs.cpSync(path.join(ROOT, 'examples'), path.join(runtimeDir, 'examples'), { recursive: true, force: true });
   fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(runtimeDir, 'package.json'));
   fs.copyFileSync(shellPath, path.join(runtimeDir, 'dist', 'app-shell.html'));
 
-  // 5. Write cross-platform MCP launcher & mcp_config.json
+  // 5. Write cross-platform MCP launcher & unified single-source mcp_config.json (~/.skyshow shared by Sidebar, Studio & CLI!)
   const isWin = process.platform === 'win32';
+  const binDir = path.join(dest, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
   let mcpConfig;
 
   if (isWin) {
+    const cmdPath = path.join(binDir, 'skyshow-mcp.cmd');
+    const winLauncher = `@echo off
+setlocal
+set "SCRIPT_DIR=%~dp0"
+for %%I in ("%SCRIPT_DIR%..") do set "PLUGIN_ROOT=%%~fI"
+where node >nul 2>nul
+if %ERRORLEVEL%==0 (
+  node "%PLUGIN_ROOT%\\runtime\\bin\\skyshow.mjs" mcp %*
+) else (
+  "${process.execPath}" "%PLUGIN_ROOT%\\runtime\\bin\\skyshow.mjs" mcp %*
+)
+`;
+    fs.writeFileSync(cmdPath, winLauncher, 'utf8');
     mcpConfig = {
       mcpServers: {
         skyshow: {
-          command: process.execPath,
+          command: 'cmd',
           args: [
-            '${PLUGIN_ROOT}/runtime/bin/skyshow.mjs',
-            'mcp',
-            '--data_dir=${PLUGIN_DATA}',
+            '/c',
+            '${PLUGIN_ROOT}/bin/skyshow-mcp.cmd',
             '--rules_path=${PLUGIN_ROOT}/rules/AGENTS.md',
             '--seed-examples',
           ],
@@ -135,8 +153,6 @@ function main() {
       },
     };
   } else {
-    const binDir = path.join(dest, 'bin');
-    fs.mkdirSync(binDir, { recursive: true });
     const launcherPath = path.join(binDir, 'skyshow-mcp');
     const nodeFallback = process.execPath;
     // Prefer the verified Node >=20 runtime that ran the installer; fall back cleanly on relocated installs.
@@ -165,7 +181,6 @@ exec "\${NODE_BIN}" "\${PLUGIN_ROOT}/runtime/bin/skyshow.mjs" mcp "$@"
           command: 'bash',
           args: [
             '${PLUGIN_ROOT}/bin/skyshow-mcp',
-            '--data_dir=${PLUGIN_DATA}',
             '--rules_path=${PLUGIN_ROOT}/rules/AGENTS.md',
             '--seed-examples',
           ],

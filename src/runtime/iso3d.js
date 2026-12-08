@@ -500,6 +500,32 @@ function mount3DScene(container, getParams) {
     }
   }
 
+  let cachedPal = null;
+  function readPalette() {
+    const style = getComputedStyle(document.documentElement);
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    cachedPal = {
+      isDark,
+      ink: isDark ? '#DCE1EA' : '#1D2033',
+      muted: style.getPropertyValue('--muted').trim() || '#6B665D',
+      accent: style.getPropertyValue('--accent').trim() || '#1E3BA5',
+      ok: style.getPropertyValue('--ok').trim() || '#1F6F54',
+      warn: style.getPropertyValue('--warn').trim() || '#A66318',
+      danger: style.getPropertyValue('--danger').trim() || '#B53D29',
+      line: style.getPropertyValue('--line-strong').trim() || 'rgba(0,0,0,0.22)',
+    };
+    return cachedPal;
+  }
+
+  let mo = null;
+  if (typeof MutationObserver !== 'undefined') {
+    mo = new MutationObserver(() => {
+      cachedPal = null;
+      if (!destroyed) drawFrame(false);
+    });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-register'] });
+  }
+
   function drawFrame(loop = true) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
@@ -511,18 +537,7 @@ function mount3DScene(container, getParams) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    const style = getComputedStyle(document.documentElement);
-    const isDark = document.documentElement.dataset.theme === 'dark';
-    const pal = {
-      isDark,
-      ink: isDark ? '#DCE1EA' : '#1D2033',
-      muted: style.getPropertyValue('--muted').trim() || '#6B665D',
-      accent: style.getPropertyValue('--accent').trim() || '#1E3BA5',
-      ok: style.getPropertyValue('--ok').trim() || '#1F6F54',
-      warn: style.getPropertyValue('--warn').trim() || '#A66318',
-      danger: style.getPropertyValue('--danger').trim() || '#B53D29',
-      line: style.getPropertyValue('--line-strong').trim() || 'rgba(0,0,0,0.22)',
-    };
+    const pal = cachedPal || readPalette();
 
     const reduced = prefersReducedMotion();
     if (!dragging && !reduced) {
@@ -537,7 +552,7 @@ function mount3DScene(container, getParams) {
     if (!reduced) tick += 0.032;
 
     const params = getParams ? getParams() : {};
-    if (preset === 'cutaway-machine' || preset === 'espresso-machine') {
+    if (preset === 'espresso-machine') {
       drawEspressoMachine(w, h, params, pal);
     } else {
       drawGenericMachine(w, h, params, pal);
@@ -576,11 +591,12 @@ function mount3DScene(container, getParams) {
   drawFrame(false);
   ensureLoop();
   return {
-    redraw: () => { if (!destroyed) drawFrame(false); },
+    redraw: () => { if (!destroyed) { cachedPal = null; drawFrame(false); } },
     destroy: () => {
       destroyed = true;
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       io?.disconnect();
+      mo?.disconnect();
       document.removeEventListener('visibilitychange', onVisChange);
     },
   };

@@ -48,7 +48,16 @@ export function syncPluginRulesIfInstalled(triggerPolicy = 'proactive') {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const tmp = `${target}.tmp.${process.pid}.${crypto.randomBytes(3).toString('hex')}`;
     fs.writeFileSync(tmp, buildPluginRulesMarkdown(triggerPolicy), 'utf8');
-    fs.renameSync(tmp, target);
+    try {
+      fs.renameSync(tmp, target);
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
+        fs.copyFileSync(tmp, target);
+        fs.rmSync(tmp, { force: true });
+      } else {
+        throw err;
+      }
+    }
     return { synced: true, path: target, triggerPolicy };
   } catch {
     return { synced: false, path: target };

@@ -311,6 +311,7 @@ function compileAndRegister(args, surface = 'pane') {
   const res = compileManuscript(manuscript, {
     workId: args.workId,
     bridgeUrl: args.bridgeUrl || '',
+    baseDir: args.workspaceRoot ? path.resolve(args.workspaceRoot) : process.cwd(),
   });
   if (!res.ok) {
     return { ok: false, validation: res.validation };
@@ -538,7 +539,12 @@ export async function handleToolCall(name, args = {}) {
   if (name === 'skyshow_app_export') {
     const { work, htmlPath, srcPath } = findWorkPaths(args.workId);
     if (!work) return { ok: false, error: '未找到要导出的作品' };
-    const exportDir = path.join(ensureHomeDir(), 'exports');
+    // Prefer user-visible ~/Downloads/SkyShow when available; fall back to ~/.skyshow/exports (or SKYSHOW_HOME/exports in tests)
+    const downloadsDir = path.join(os.homedir(), 'Downloads');
+    const exportDir =
+      !process.env.SKYSHOW_HOME && fs.existsSync(downloadsDir)
+        ? path.join(downloadsDir, 'SkyShow')
+        : path.join(ensureHomeDir(), 'exports');
     fs.mkdirSync(exportDir, { recursive: true });
     const fmt = args.format || 'html';
 
@@ -602,13 +608,16 @@ function readAppShellHtml() {
 export async function handleJsonRpc(msg) {
   const { id, method, params } = msg;
   if (method === 'initialize') {
+    const pkgVer = (() => {
+      try { return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version || '2.0.1'; } catch { return '2.0.1'; }
+    })();
     return {
       jsonrpc: '2.0',
       id,
       result: {
-        protocolVersion: '2024-11-05',
+        protocolVersion: params?.protocolVersion || '2025-06-18',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'skyshow', version: '2.0.0' },
+        serverInfo: { name: 'skyshow', version: pkgVer },
       },
     };
   }
@@ -666,16 +675,16 @@ export async function handleJsonRpc(msg) {
   if (method === 'tools/call') {
     try {
       const out = await handleToolCall(params?.name, params?.arguments || {});
-      // Keep model-facing content compact & also attach structuredContent for MCP App rendering!
-      const isAppOnly = String(params?.name || '').startsWith('skyshow_app_');
-      const modelSummary = isAppOnly
-        ? { ok: out?.ok !== false }
+      // Keep model-facing text compact for heavy HTML app-only responses while keeping structuredContent complete
+      const isHeavyAppLoad = params?.name === 'skyshow_app_load_work';
+      const textPayload = isHeavyAppLoad
+        ? { ok: out?.ok !== false, workId: out?.work?.id || null, title: out?.work?.title || null }
         : out;
       return {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: JSON.stringify(isAppOnly ? out : modelSummary, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(textPayload, null, 2) }],
           structuredContent: out,
           isError: out?.ok === false,
         },

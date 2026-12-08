@@ -4,7 +4,7 @@
  */
 
 function splitPipeFields(line) {
-  // Split on ` | ` while preserving content cleanly
+  // Split on single ` | ` while preserving quoted strings AND logical `||` operators cleanly
   const parts = [];
   let cur = '';
   let inQuotes = false;
@@ -15,10 +15,17 @@ function splitPipeFields(line) {
       cur += ch;
       continue;
     }
-    if (!inQuotes && ch === '|' && (line[i - 1] === ' ' || line[i + 1] === ' ')) {
-      parts.push(cur.trim());
-      cur = '';
-      continue;
+    if (!inQuotes && ch === '|') {
+      // Never split logical OR (`||`) inside expressions like `when: x < 10 || x > 30`
+      if (line[i + 1] === '|' || line[i - 1] === '|') {
+        cur += ch;
+        continue;
+      }
+      if (line[i - 1] === ' ' || line[i + 1] === ' ') {
+        parts.push(cur.trim());
+        cur = '';
+        continue;
+      }
     }
     cur += ch;
   }
@@ -52,14 +59,19 @@ function parseHeaderAttrs(attrStr) {
 }
 
 function parseFrontmatter(text) {
-  const norm = String(text || '').replace(/\r\n/g, '\n');
-  if (!norm.startsWith('---\n')) {
-    return { frontmatter: {}, body: norm };
+  const norm = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  const trimmedLead = norm.replace(/^[ \t]*\n+/, '');
+  const openMatch = trimmedLead.match(/^---[ \t]*\n/);
+  if (!openMatch) {
+    return { frontmatter: {}, body: norm, bodyStartLine: 1 };
   }
-  const endIdx = norm.indexOf('\n---\n', 4);
-  if (endIdx === -1) return { frontmatter: {}, body: norm };
-  const raw = norm.slice(4, endIdx);
-  const body = norm.slice(endIdx + 5);
+  const rest = trimmedLead.slice(openMatch[0].length);
+  const closeMatch = rest.match(/\n---[ \t]*(?:\n|$)/);
+  if (!closeMatch) return { frontmatter: {}, body: norm, bodyStartLine: 1 };
+  const raw = rest.slice(0, closeMatch.index);
+  const body = rest.slice(closeMatch.index + closeMatch[0].length);
+  const prefixLines = (norm.length - trimmedLead.length > 0 ? norm.slice(0, norm.length - trimmedLead.length).split('\n').length - 1 : 0);
+  const bodyStartLine = prefixLines + 1 + raw.split('\n').length + 2;
   const fm = {};
   for (const line of raw.split('\n')) {
     const t = line.trim();
@@ -77,7 +89,7 @@ function parseFrontmatter(text) {
       fm[k] = v;
     }
   }
-  return { frontmatter: fm, body };
+  return { frontmatter: fm, body, bodyStartLine };
 }
 
 function parseVerdictBlock(lines, attrs) {
@@ -728,13 +740,20 @@ function parseCodeBlock(lines, attrs) {
   };
 }
 
+const KNOWN_BLOCK_TYPES = new Set([
+  'verdict', 'metrics', 'topology', 'plan', 'sandbox', 'scene3d',
+  'compare', 'steps', 'ask', 'code', 'chart', 'cases', 'mockup',
+  'kv', 'callout', 'tree',
+]);
+
 export function parseManuscript(source) {
   if (source && typeof source === 'object' && Array.isArray(source.blocks)) {
     return source;
   }
-  const { frontmatter, body } = parseFrontmatter(source);
+  const { frontmatter, body, bodyStartLine = 1 } = parseFrontmatter(source);
   const lines = body.split('\n');
   const blocks = [];
+  const parseWarnings = [];
   let proseBuf = [];
 
   const flushProse = () => {
@@ -749,6 +768,7 @@ export function parseManuscript(source) {
     const openMatch = line.match(/^:::([a-zA-Z0-9_-]+)(?:\s+(.*))?$/);
     if (openMatch) {
       flushProse();
+      const openLineNum = bodyStartLine + i;
       const btype = openMatch[1].toLowerCase();
       const attrs = parseHeaderAttrs(openMatch[2] || '');
       const inner = [];
@@ -757,7 +777,17 @@ export function parseManuscript(source) {
         inner.push(lines[i]);
         i++;
       }
-      if (i < lines.length && lines[i].trim() === ':::') i++;
+      const closed = i < lines.length && lines[i].trim() === ':::';
+      if (closed) {
+        i++;
+      } else {
+        parseWarnings.push({
+          code: 'W08_UNCLOSED_BLOCK',
+          line: openLineNum,
+          message: `第 ${openLineNum} 行开启的 :::${btype} 缺少闭合标记 ":::"`,
+          hint: `在 :::${btype} 内容末尾补一行单独的 ":::"。`,
+        });
+      }
 
       let parsedBlock = null;
       if (btype === 'verdict') parsedBlock = parseVerdictBlock(inner, attrs);
@@ -776,8 +806,17 @@ export function parseManuscript(source) {
       else if (btype === 'kv') parsedBlock = parseKvBlock(inner, attrs);
       else if (btype === 'callout') parsedBlock = parseCalloutBlock(inner, attrs);
       else if (btype === 'tree') parsedBlock = parseTreeBlock(inner, attrs);
-      else parsedBlock = { type: 'prose', markdown: inner.join('\n') };
+      else {
+        parseWarnings.push({
+          code: 'W09_UNKNOWN_BLOCK',
+          line: openLineNum,
+          message: `第 ${openLineNum} 行使用了未识别的积木类型 ":::${btype}"，已降级为纯文本`,
+          hint: `合法积木类型：${[...KNOWN_BLOCK_TYPES].join(', ')}`,
+        });
+        parsedBlock = { type: 'prose', markdown: inner.join('\n') };
+      }
 
+      parsedBlock._line = openLineNum;
       if (attrs.span) parsedBlock.span = Math.max(3, Math.min(12, Number(attrs.span) || 12));
       if (attrs.panel) parsedBlock.panel = attrs.panel;
       if (attrs.meta) parsedBlock.meta = attrs.meta;
@@ -805,6 +844,7 @@ export function parseManuscript(source) {
 
   return {
     frontmatter,
+    parseWarnings,
     blocks: blocks.filter((b) => b.type !== 'prose' || b.markdown.length > 0),
   };
 }

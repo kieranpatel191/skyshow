@@ -364,6 +364,7 @@ async function build() {
             <button type="button" class="shell-pop-item" data-shell-export="html"><span>离线单文件 HTML</span></button>
             <button type="button" class="shell-pop-item" data-shell-export="pptx"><span>可编辑 PPTX (16:9)</span></button>
             <button type="button" class="shell-pop-item" data-shell-export="pdf"><span>矢量长页 PDF</span></button>
+            <button type="button" class="shell-pop-item" data-shell-export="deck-pdf"><span>演示稿横屏 PDF</span></button>
             <button type="button" class="shell-pop-item" data-shell-export="png"><span>高清图片 PNG (2x)</span></button>
             <button type="button" class="shell-pop-item" data-shell-export="md"><span>文字摘要 Markdown</span></button>
             <div class="shell-pop-sep shell-narrow-only"></div>
