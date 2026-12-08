@@ -1627,6 +1627,85 @@ document.querySelectorAll('[data-standalone-3d]').forEach((wrap) => {
   if (h?.destroy) cleanups.push(h.destroy);
 });
 
+// Universal hover crosshair on standalone (non-sandbox-bound) curve charts!
+document.querySelectorAll('[data-chart-hover][data-chart-meta]').forEach((wrap) => {
+  let meta;
+  try { meta = JSON.parse(wrap.dataset.chartMeta || '{}'); } catch { return; }
+  const svg = wrap.querySelector('.sky-chart-svg');
+  const ph = wrap.querySelector('[data-chart-playhead]');
+  const line = wrap.querySelector('[data-ph-line]');
+  const bg = wrap.querySelector('[data-ph-bg]');
+  const lbl = wrap.querySelector('[data-ph-lbl]');
+  const dotsG = wrap.querySelector('[data-ph-dots]');
+  const liveBar = wrap.querySelector('[data-chart-live-bar]');
+  if (!svg || !ph) return;
+  const plotW = meta.width - meta.padL - meta.padR;
+  const plotH = meta.height - meta.padT - meta.padB;
+  const toneVar = (t) => t === 'ok' ? 'var(--ok)' : t === 'warn' ? 'var(--warn)' : t === 'danger' ? 'var(--danger)' : t === 'muted' ? 'var(--muted)' : 'var(--accent)';
+  svg.addEventListener('pointermove', (e) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const svgX = ((e.clientX - rect.left) / rect.width) * meta.width;
+    const ratio = Math.max(0, Math.min(1, (svgX - meta.padL) / Math.max(1, plotW)));
+    const xVal = Math.round((meta.xMin + ratio * (meta.xMax - meta.xMin)) * 10) / 10;
+    const px = meta.padL + ratio * plotW;
+    ph.style.opacity = '1';
+    line?.setAttribute('x1', px.toFixed(1));
+    line?.setAttribute('x2', px.toFixed(1));
+    const pillW = 84;
+    const pillX = Math.max(meta.padL, Math.min(meta.width - meta.padR - pillW, px - pillW / 2));
+    bg?.setAttribute('x', pillX.toFixed(1));
+    if (lbl) { lbl.setAttribute('x', (pillX + pillW / 2).toFixed(1)); lbl.textContent = `${xVal}${meta.xUnit || ''}`; }
+    const summaries = [];
+    if (dotsG) {
+      dotsG.innerHTML = '';
+      const svgNS = 'http://www.w3.org/2000/svg';
+      for (const s of meta.series || []) {
+        const yVal = interpSeriesY(s.points, xVal);
+        const py = meta.padT + plotH - ((yVal - meta.yMin) / Math.max(1e-6, meta.yMax - meta.yMin)) * plotH;
+        const c = document.createElementNS(svgNS, 'circle');
+        c.setAttribute('cx', px.toFixed(1)); c.setAttribute('cy', py.toFixed(1));
+        c.setAttribute('r', '4.2'); c.setAttribute('fill', toneVar(s.tone));
+        c.setAttribute('stroke', 'var(--canvas)'); c.setAttribute('stroke-width', '1.6');
+        dotsG.appendChild(c);
+        summaries.push(`<span>${escClientHtml(String(s.label || '').slice(0, 8))} <strong>${escClientHtml(yVal)}${escClientHtml(meta.yUnit || '')}</strong></span>`);
+      }
+    }
+    if (liveBar) liveBar.innerHTML = summaries.join('<span class="sky-meta-sep">·</span>');
+  });
+  svg.addEventListener('pointerleave', () => {
+    ph.style.opacity = '0';
+    if (liveBar) liveBar.innerHTML = '';
+  });
+});
+
+// Subtle column-click sorting on :::compare tables
+document.querySelectorAll('.sky-table').forEach((tbl) => {
+  const ths = [...tbl.querySelectorAll('thead th')];
+  const tbody = tbl.querySelector('tbody');
+  if (!ths.length || !tbody) return;
+  ths.forEach((th, colIdx) => {
+    th.style.cursor = 'pointer';
+    th.title = '点击按此列排序';
+    let asc = true;
+    th.addEventListener('click', () => {
+      const rows = [...tbody.querySelectorAll('tr')];
+      rows.sort((a, b) => {
+        const av = a.children[colIdx]?.textContent.trim() || '';
+        const bv = b.children[colIdx]?.textContent.trim() || '';
+        const an = parseFloat(av.replace(/[^\d.-]/g, ''));
+        const bn = parseFloat(bv.replace(/[^\d.-]/g, ''));
+        if (Number.isFinite(an) && Number.isFinite(bn) && !Number.isNaN(an) && !Number.isNaN(bn)) {
+          return asc ? an - bn : bn - an;
+        }
+        return asc ? av.localeCompare(bv, 'zh-CN') : bv.localeCompare(av, 'zh-CN');
+      });
+      asc = !asc;
+      rows.forEach((r) => tbody.appendChild(r));
+    });
+  });
+});
+
 /* --- 8. Interactive UI Mockup Prototype Switcher --- */
 document.querySelectorAll('[data-mock-seg]').forEach((seg) => {
   const id = seg.dataset.mockSeg;

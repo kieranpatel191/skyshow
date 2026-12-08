@@ -165,6 +165,11 @@ function parseTopologyBlock(lines, attrs) {
         detail: obj.detail || '',
         ref: obj.ref || '',
         badge: obj.badge || '',
+        fields: obj.fields ? obj.fields.split(/[,，;]/).map((s) => s.trim()).filter(Boolean) : [],
+        start: obj.start !== undefined ? Number(obj.start) : null,
+        duration: obj.duration !== undefined ? Number(obj.duration) : null,
+        col: obj.col !== undefined ? Number(obj.col) : null,
+        row: obj.row !== undefined ? Number(obj.row) : null,
       });
     } else if (section === 'edges') {
       block.edges.push({
@@ -462,13 +467,16 @@ function parseScene3dBlock(lines, attrs) {
   };
   for (const line of lines) {
     const t = line.trim();
-    if (!t) continue;
-    if (t.startsWith('-')) {
-      const { obj, positional } = parseKvFields(t.replace(/^-\s*/, ''));
+    if (!t || t.startsWith('#')) continue;
+    if (t.startsWith('-') || /^layer\s*:/i.test(t)) {
+      const clean = t.startsWith('-') ? t.replace(/^-\s*/, '') : t.replace(/^layer\s*:\s*/i, '');
+      const { obj, positional } = parseKvFields(clean);
       cfg.layers.push({
-        name: obj.name || positional[0] || '',
-        role: obj.role || positional[1] || '',
-        metric: obj.metric || '',
+        id: obj.id || positional[0] || `layer_${cfg.layers.length + 1}`,
+        label: obj.label || obj.name || positional[1] || positional[0] || `层级 ${cfg.layers.length + 1}`,
+        shape: obj.shape || obj.role || 'slab',
+        tone: obj.tone || 'neutral',
+        detail: obj.detail || obj.metric || positional[2] || '',
       });
     } else {
       const idx = t.indexOf(':');
@@ -571,9 +579,11 @@ function parseChartBlock(lines, attrs) {
     } else {
       block.bars.push({
         label: obj.label || positional[0] || '',
-        value: Number(obj.value ?? positional[1] ?? 0),
+        value: Number(obj.value ?? obj.duration ?? positional[1] ?? 0),
+        start: obj.start !== undefined ? Number(obj.start) : null,
+        duration: obj.duration !== undefined ? Number(obj.duration) : null,
         display: obj.display || '',
-        unit: obj.unit || '',
+        unit: obj.unit || attrs.unit || attrs.xUnit || '',
         note: obj.note || positional[2] || '',
         tone: obj.tone || 'accent',
       });

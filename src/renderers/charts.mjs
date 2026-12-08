@@ -18,10 +18,12 @@ function renderCurveChart(block) {
 
   const series = block.series || [];
   const allPts = series.flatMap((s) => s.points || []);
-  const xMin = block.xMin ?? Math.min(0, ...allPts.map((p) => p[0]));
-  const xMax = block.xMax ?? Math.max(10, ...allPts.map((p) => p[0]));
-  const yMin = block.yMin ?? 0;
-  const yMax = block.yMax ?? Math.max(100, ...allPts.map((p) => p[1]));
+  const xMin = block.xMin ?? (allPts.length ? Math.min(...allPts.map((p) => p[0])) : 0);
+  const xMax = block.xMax ?? Math.max(xMin + 10, ...allPts.map((p) => p[0]));
+  const rawYMin = allPts.length ? Math.min(0, ...allPts.map((p) => p[1])) : 0;
+  const rawYMax = allPts.length ? Math.max(10, ...allPts.map((p) => p[1])) : 100;
+  const yMin = block.yMin ?? rawYMin;
+  const yMax = block.yMax ?? (rawYMax <= 100 && rawYMax >= 60 ? 100 : Math.ceil(rawYMax * 1.1));
 
   const sx = (x) => padL + ((x - xMin) / Math.max(1e-6, xMax - xMin)) * plotW;
   const sy = (y) => padT + plotH - ((y - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
@@ -29,26 +31,31 @@ function renderCurveChart(block) {
   const toneVar = (t) =>
     t === 'ok' ? 'var(--ok)' : t === 'warn' ? 'var(--warn)' : t === 'danger' ? 'var(--danger)' : t === 'muted' ? 'var(--muted)' : 'var(--accent)';
 
-  // Subtle horizontal grid ticks (4 steps)
+  // Subtle horizontal grid ticks (4 steps) + highlighted 0-axis when negative Y exists
   const gridLines = [0, 0.25, 0.5, 0.75, 1].map((r) => {
     const y = padT + plotH * (1 - r);
-    const val = Math.round(yMin + (yMax - yMin) * r);
+    const val = Math.round((yMin + (yMax - yMin) * r) * 10) / 10;
     return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${width - padR}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-width="0.8"/>
       <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.yUnit || '')}</text>`;
   });
-
-  // Clean human X-axis ticks (e.g., 0 / 10 / 20 / 30 / 40 / 45 instead of ugly 11 / 23 / 34)
-  const xSpan = xMax - xMin;
-  let tickVals;
-  if (xMin === 0 && xMax === 45) {
-    tickVals = [0, 10, 20, 30, 40, 45];
-  } else if (xSpan > 0 && xSpan <= 100 && xSpan % 10 === 0) {
-    const step = xSpan <= 40 ? 10 : 20;
-    tickVals = [];
-    for (let v = xMin; v <= xMax; v += step) tickVals.push(v);
-  } else {
-    tickVals = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(xMin + xSpan * r));
+  if (yMin < 0 && yMax > 0) {
+    const zy = sy(0);
+    gridLines.push(`<line x1="${padL}" y1="${zy.toFixed(1)}" x2="${width - padR}" y2="${zy.toFixed(1)}" stroke="var(--line-strong)" stroke-dasharray="4 3" stroke-width="1"/>`);
   }
+
+  // Dynamic clean human X-axis ticks (works across ANY numeric range, zero hardcoded espresso bounds!)
+  const xSpan = Math.max(1e-6, xMax - xMin);
+  const rawStep = xSpan / 5;
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const normStep = rawStep / mag;
+  const niceStep = (normStep <= 1.2 ? 1 : normStep <= 2.5 ? 2 : normStep <= 5.5 ? 5 : 10) * mag;
+  const tickVals = [xMin];
+  const firstNice = Math.ceil(xMin / niceStep) * niceStep;
+  for (let v = firstNice; v < xMax - niceStep * 0.25; v += niceStep) {
+    const r = Math.round(v * 1000) / 1000;
+    if (r > xMin + xSpan * 0.04) tickVals.push(r);
+  }
+  tickVals.push(xMax);
   const xTicks = tickVals.map((val) => {
     const x = sx(val);
     return `<text x="${x.toFixed(1)}" y="${(padT + plotH + 17).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${val}${escHtml(block.xUnit || '')}</text>`;
@@ -99,24 +106,24 @@ function renderCurveChart(block) {
     )
     .join('');
 
+  // Emit chart metadata + live crosshair playhead on EVERY curve chart (sandbox-bound OR standalone hover!)
+  const metaJson = escHtml(
+    JSON.stringify({ xMin, xMax, yMin, yMax, padL, padR, padT, padB, width, height, xUnit: block.xUnit || '', yUnit: block.yUnit || '', series })
+  );
   const bindAttrs = block.bindSandbox
-    ? ` data-chart-bind="${escHtml(block.bindSandbox)}" data-chart-bind-x="${escHtml(block.bindX || 'flow_time')}" data-chart-meta="${escHtml(
-        JSON.stringify({ xMin, xMax, yMin, yMax, padL, padR, padT, padB, width, height, xUnit: block.xUnit || '', yUnit: block.yUnit || '', series })
-      )}"`
-    : '';
-  const playheadSvg = block.bindSandbox
-    ? `<g class="sky-chart-playhead" data-chart-playhead style="opacity:0;">
+    ? ` data-chart-bind="${escHtml(block.bindSandbox)}" data-chart-bind-x="${escHtml(block.bindX || 'flow_time')}" data-chart-meta="${metaJson}"`
+    : ` data-chart-hover="true" data-chart-meta="${metaJson}"`;
+  const playheadSvg = `<g class="sky-chart-playhead" data-chart-playhead style="opacity:0;">
         <line data-ph-line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="3 2"/>
         <g data-ph-dots></g>
-        <rect data-ph-bg x="${padL}" y="${padT + plotH + 28}" width="80" height="20" rx="4" fill="var(--accent)"/>
-        <text data-ph-lbl x="${padL + 40}" y="${padT + plotH + 41.5}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--accent-ink)"></text>
-      </g>`
-    : '';
+        <rect data-ph-bg x="${padL}" y="${padT + plotH + 28}" width="84" height="20" rx="4" fill="var(--accent)"/>
+        <text data-ph-lbl x="${padL + 42}" y="${padT + plotH + 41.5}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--accent-ink)"></text>
+      </g>`;
 
   return `<div class="sky-chart-wrap"${bindAttrs}>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
       ${legend ? `<div class="sky-chart-legend" style="margin-bottom:0;">${legend}</div>` : '<span></span>'}
-      ${block.bindSandbox ? '<div class="sky-chart-live-bar" data-chart-live-bar></div>' : ''}
+      <div class="sky-chart-live-bar" data-chart-live-bar></div>
     </div>
     <svg class="sky-chart-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${escHtml(block.title || '趋势曲线图')}">
       ${zoneSvg}
@@ -126,26 +133,69 @@ function renderCurveChart(block) {
       ${seriesSvg}
       ${playheadSvg}
     </svg>
-    ${block.bindSandbox ? '<div class="sky-chart-scrub-hint" data-chart-scrub-hint>点击或横向拖动曲线，可直接反推上方实验台参数</div>' : ''}
+    ${block.bindSandbox ? '<div class="sky-chart-scrub-hint" data-chart-scrub-hint>点击或横向拖动曲线，可直接反推上方实验台参数</div>' : '<div class="sky-chart-scrub-hint">移动鼠标悬停曲线，查看各序列实时交叉读数</div>'}
   </div>`;
 }
 
 function renderBarChart(block) {
   const items = block.bars || [];
+  const hasNeg = items.some((b) => (b.value || 0) < 0);
   const maxVal = Math.max(1, ...items.map((b) => Math.abs(b.value || 0)));
   const rows = items
     .map((b) => {
-      const ratio = Math.max(0.03, Math.min(1, Math.abs(b.value || 0) / maxVal));
-      return `<div class="sky-bar-row" data-tone="${escHtml(b.tone || 'accent')}">
+      const v = Number(b.value || 0);
+      const ratio = Math.max(0.03, Math.min(1, Math.abs(v) / maxVal));
+      const trackHtml = hasNeg
+        ? `<div class="sky-bar-track" style="position:relative;background:var(--surface);">
+             <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line-strong);"></div>
+             <div class="sky-bar-fill" style="position:absolute;top:0;bottom:0;${v >= 0 ? `left:50%;width:${(ratio * 50).toFixed(2)}%;` : `right:50%;width:${(ratio * 50).toFixed(2)}%;`}transform:none;"></div>
+           </div>`
+        : `<div class="sky-bar-track"><div class="sky-bar-fill" style="transform:scaleX(${ratio.toFixed(4)});"></div></div>`;
+      return `<div class="sky-bar-row" data-tone="${escHtml(b.tone || (v < 0 ? 'danger' : 'accent'))}">
         <div class="sky-bar-meta">
           <span class="sky-bar-label">${escHtml(b.label)}</span>
           <span class="sky-bar-val">${escHtml(b.display || b.value)}${escHtml(b.unit || '')}${b.note ? ` <span class="sky-bar-note">· ${escHtml(b.note)}</span>` : ''}</span>
         </div>
-        <div class="sky-bar-track"><div class="sky-bar-fill" style="transform:scaleX(${ratio.toFixed(4)});"></div></div>
+        ${trackHtml}
       </div>`;
     })
     .join('');
   return `<div class="sky-chart-wrap sky-bars-wrap">${rows}</div>`;
+}
+
+function renderWaterfallChart(block) {
+  const items = block.bars || [];
+  let cursor = 0;
+  const spans = items.map((b) => {
+    const start = Number.isFinite(b.start) ? b.start : cursor;
+    const dur = Math.max(0.1, Number.isFinite(b.duration) ? b.duration : Math.abs(b.value || 1));
+    cursor = start + dur;
+    return { ...b, start, dur, end: start + dur };
+  });
+  const total = Math.max(1, ...spans.map((s) => s.end));
+  const unit = block.xUnit || spans[0]?.unit || 'ms';
+  const ticks = [0, 0.25, 0.5, 0.75, 1]
+    .map((r) => `<span>${Math.round(total * r * 10) / 10}${escHtml(unit)}</span>`)
+    .join('');
+  const rows = spans
+    .map((s) => {
+      const leftPct = ((s.start / total) * 100).toFixed(2);
+      const widthPct = Math.max(1.8, (s.dur / total) * 100).toFixed(2);
+      return `<div class="sky-bar-row" data-tone="${escHtml(s.tone || 'accent')}">
+        <div class="sky-bar-meta">
+          <span class="sky-bar-label">${escHtml(s.label)}${s.note ? ` <span class="sky-bar-note">· ${escHtml(s.note)}</span>` : ''}</span>
+          <span class="sky-bar-val">${escHtml(s.display || `${s.dur}${unit}`)} <span class="sky-bar-note">@ ${s.start}${escHtml(unit)}</span></span>
+        </div>
+        <div class="sky-bar-track" style="position:relative;height:12px;">
+          <div class="sky-bar-fill" style="position:absolute;top:0;bottom:0;left:${leftPct}%;width:${widthPct}%;transform:none;border-radius:3px;"></div>
+        </div>
+      </div>`;
+    })
+    .join('');
+  return `<div class="sky-chart-wrap sky-bars-wrap">
+    <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10.5px;color:var(--muted);padding-bottom:6px;border-bottom:1px solid var(--line);">${ticks}</div>
+    ${rows}
+  </div>`;
 }
 
 function renderPhasesChart(block) {
@@ -179,6 +229,8 @@ export function renderChart(block) {
       ? renderBarChart(block)
       : block.kind === 'phases'
       ? renderPhasesChart(block)
+      : block.kind === 'waterfall'
+      ? renderWaterfallChart(block)
       : renderCurveChart(block);
   return `<div class="sky-sec-head">
       <div>

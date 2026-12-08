@@ -3708,7 +3708,206 @@ function mount3DScene(container, getParams) {
     }
   }
 
+  function toneRamp(tone, pal) {
+    if (tone === 'danger') return { light: '#E5806E', mid: '#B53D29', dark: '#7D2618' };
+    if (tone === 'warn') return { light: '#E6AF62', mid: '#B5701F', dark: '#7D4A10' };
+    if (tone === 'ok') return { light: '#58B691', mid: '#278260', dark: '#16543D' };
+    if (tone === 'accent') return pal.isDark ? { light: '#6B8CE8', mid: '#3B5FC4', dark: '#233B82' } : { light: '#7A99EB', mid: '#385CC2', dark: '#1E3BA5' };
+    return pal.isDark ? { light: '#4E5766', mid: '#343B47', dark: '#222730' } : { light: '#EFECE5', mid: '#D6D2C8', dark: '#B7B2A7' };
+  }
+
+  function drawTokenBucket(w, h, params, pal) {
+    const cx = w * 0.42, cy = h * 0.56, sc = Math.min(w, h) * 0.24, sp = explodeFactor * 0.4;
+    const fillFrac = Math.max(0.08, Math.min(0.96, params.flowNorm ?? 0.62));
+    const liqTone = toneRamp(params.tone === 'danger' ? 'danger' : params.tone === 'warn' ? 'warn' : 'ok', pal);
+    const glass = pal.isDark ? { light: 'rgba(195,212,240,0.20)', mid: 'rgba(150,175,215,0.14)', dark: 'rgba(110,130,170,0.22)' } : { light: 'rgba(255,255,255,0.72)', mid: 'rgba(218,228,242,0.44)', dark: 'rgba(182,196,216,0.52)' };
+    const brass = { light: '#E8BC7C', mid: '#B57B32', dark: '#7D501B' };
+    // Base tray + shadow
+    drawIsoBox(cx, cy, sc, 0, -0.96 - sp * 0.2, 0, 1.8, 0.16, 1.3, toneRamp('neutral', pal), pal.ink, 1.1);
+    // Intake valve header above bucket
+    drawIsoBox(cx, cy, sc, 0, 0.92 + sp * 0.55, 0, 1.05, 0.22, 0.65, brass, pal.ink, 1.1);
+    // Falling token droplets
+    for (let i = 0; i < 4; i++) {
+      const p = (tick * 1.15 + i * 0.25) % 1;
+      const dy = 0.80 + sp * 0.4 - p * (0.95 + (1 - fillFrac) * 0.7);
+      const pt = proj(0, dy, 0, cx, cy, sc);
+      ctx.fillStyle = pal.accent;
+      ctx.beginPath(); ctx.arc(pt[0], pt[1], 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    // Live metered liquid inside cylindrical chamber
+    drawIsoCyl(cx, cy, sc, 0, -0.82, 0, 0.52, Math.max(0.12, fillFrac * 1.25), liqTone, pal.ink, 24, 0.9);
+    // Outer translucent glass cylinder rim
+    drawIsoCyl(cx, cy, sc, 0, -0.84, 0, 0.58, 1.32, glass, pal.ink, 24, 1.2);
+    // Output drain spigot on right
+    drawIsoBox(cx, cy, sc, 0.76, -0.58, 0, 0.42, 0.14, 0.18, brass, pal.ink, 1.0);
+    // Callouts
+    ctx.font = '600 10.5px -apple-system, "PingFang SC", sans-serif';
+    const labels = [
+      { pt: proj(0.54, 0.96 + sp * 0.55, 0, cx, cy, sc), txt: params.topLabel || '令牌补充速率' },
+      { pt: proj(0.60, -0.25 + fillFrac * 0.4, 0, cx, cy, sc), txt: params.midLabel || ('桶内余量 ' + Math.round(fillFrac * 100) + '%') },
+      { pt: proj(0.95, -0.58, 0, cx, cy, sc), txt: params.botLabel || '出流放行口' },
+    ];
+    for (const c of labels) {
+      const lx = Math.min(w - 132, Math.max(c.pt[0] + 14, w * 0.64));
+      ctx.strokeStyle = pal.line; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(c.pt[0], c.pt[1]); ctx.lineTo(lx - 4, c.pt[1]); ctx.stroke();
+      ctx.fillStyle = pal.ink; ctx.textAlign = 'left';
+      ctx.fillText(c.txt, lx, c.pt[1] + 4);
+    }
+  }
+
+  function drawPipelineStage(w, h, params, pal) {
+    const cx = w * 0.43, cy = h * 0.55, sc = Math.min(w, h) * 0.22, sp = explodeFactor * 0.42;
+    const base = toneRamp('neutral', pal);
+    const active = toneRamp(params.tone || 'accent', pal);
+    // Substrate board
+    drawIsoBox(cx, cy, sc, 0, -0.86 - sp * 0.3, 0, 2.25, 0.18, 1.3, base, pal.ink, 1.1);
+    // 3 Pipeline compute chambers (Stage 1 / KV-HBM Cylinder / Stage 3)
+    drawIsoBox(cx, cy, sc, -0.78, -0.42 + sp * 0.15, 0, 0.56, 0.56, 0.82, toneRamp('accent', pal), pal.ink, 1.15);
+    drawIsoCyl(cx, cy, sc, 0, -0.44 + sp * 0.35, 0, 0.36, 0.78, active, pal.ink, 22, 1.15);
+    drawIsoBox(cx, cy, sc, 0.78, -0.42 + sp * 0.15, 0, 0.56, 0.56, 0.82, toneRamp('ok', pal), pal.ink, 1.15);
+    // Glowing data packets streaming Stage 1 -> Stage 2 -> Stage 3
+    for (let i = 0; i < 6; i++) {
+      const p = (tick * 0.9 + i / 6) % 1;
+      const px = -0.82 + p * 1.64;
+      const py = 0.26 + Math.sin(p * Math.PI * 2) * 0.08 + sp * 0.28;
+      const pt = proj(px, py, 0.12, cx, cy, sc);
+      ctx.save();
+      ctx.fillStyle = pal.accent;
+      ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(pt[0], pt[1], 6, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(pt[0], pt[1], 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.font = '600 10.5px -apple-system, "PingFang SC", sans-serif';
+    const labels = [
+      { pt: proj(0.0, 0.42 + sp * 0.35, 0, cx, cy, sc), txt: params.midLabel || '核心缓存 / 张量舱' },
+      { pt: proj(1.06, -0.15 + sp * 0.15, 0, cx, cy, sc), txt: params.botLabel || '流式输出级' },
+    ];
+    for (const c of labels) {
+      const lx = Math.min(w - 140, Math.max(c.pt[0] + 12, w * 0.65));
+      ctx.strokeStyle = pal.line; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(c.pt[0], c.pt[1]); ctx.lineTo(lx - 4, c.pt[1]); ctx.stroke();
+      ctx.fillStyle = pal.ink; ctx.textAlign = 'left';
+      ctx.fillText(c.txt, lx, c.pt[1] + 4);
+    }
+  }
+
+  function drawBatteryCell(w, h, params, pal) {
+    const cx = w * 0.42, cy = h * 0.56, sc = Math.min(w, h) * 0.24, sp = explodeFactor * 0.44;
+    const soc = Math.max(0.08, Math.min(0.98, params.flowNorm ?? 0.72));
+    // Anode base, Electrolyte separator, Cathode core, Positive cap
+    drawIsoCyl(cx, cy, sc, 0, -0.82 - sp * 0.3, 0, 0.62, 0.42, toneRamp('neutral', pal), pal.ink, 24, 1.15);
+    drawIsoCyl(cx, cy, sc, 0, -0.36, 0, 0.60, 0.26, toneRamp('warn', pal), pal.ink, 24, 1.1);
+    drawIsoCyl(cx, cy, sc, 0, -0.06 + sp * 0.28, 0, 0.62, 0.32 + soc * 0.45, toneRamp(params.tone || 'ok', pal), pal.ink, 24, 1.15);
+    drawIsoCyl(cx, cy, sc, 0, 0.32 + soc * 0.45 + sp * 0.55, 0, 0.24, 0.18, toneRamp('accent', pal), pal.ink, 18, 1.1);
+    ctx.font = '600 10.5px -apple-system, "PingFang SC", sans-serif';
+    const labels = [
+      { pt: proj(0.62, 0.18 + sp * 0.28, 0, cx, cy, sc), txt: params.topLabel || ('正极活性层 (' + Math.round(soc * 100) + '%)') },
+      { pt: proj(0.62, -0.22, 0, cx, cy, sc), txt: params.midLabel || '隔膜与电解质' },
+      { pt: proj(0.62, -0.62 - sp * 0.3, 0, cx, cy, sc), txt: params.botLabel || '负极集流体' },
+    ];
+    for (const c of labels) {
+      const lx = Math.min(w - 144, Math.max(c.pt[0] + 14, w * 0.63));
+      ctx.strokeStyle = pal.line; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(c.pt[0], c.pt[1]); ctx.lineTo(lx - 4, c.pt[1]); ctx.stroke();
+      ctx.fillStyle = pal.ink; ctx.textAlign = 'left';
+      ctx.fillText(c.txt, lx, c.pt[1] + 4);
+    }
+  }
+
+  function drawCustomAssembly(w, h, params, pal, layers) {
+    // True Declarative 3D Cutaway Engine: crisp 3-tone architectural stack filling canvas cleanly!
+    const count = Math.max(1, Math.min(6, layers.length));
+    const cx = w * 0.34, cy = h * 0.52, sc = Math.min(w, h) * (count >= 5 ? 0.22 : count === 4 ? 0.25 : 0.28);
+    const gap = 0.56 + explodeFactor * 0.34;
+    const totalSpan = (count - 1) * gap;
+    const baseY = -totalSpan / 2;
+
+    // Ground shadow
+    const sh = [proj(-1.12, baseY - 0.32, -0.82, cx, cy, sc), proj(1.12, baseY - 0.32, -0.82, cx, cy, sc), proj(1.12, baseY - 0.32, 0.82, cx, cy, sc), proj(-1.12, baseY - 0.32, 0.82, cx, cy, sc)];
+    polyFill(sh, pal.isDark ? 'rgba(0,0,0,0.32)' : 'rgba(29,32,51,0.08)', null);
+
+    // Draw bottom-to-top (layers[count-1] at bottom, layers[0] at top for intuitive architectural hierarchy!)
+    const callouts = [];
+    for (let idx = count - 1; idx >= 0; idx--) {
+      const layer = layers[idx];
+      const stackIdx = count - 1 - idx;
+      const ly = baseY + stackIdx * gap;
+      const ramp = toneRamp(layer.tone || (idx === 0 ? 'accent' : idx === count - 1 ? 'ok' : 'neutral'), pal);
+      const shape = String(layer.shape || 'slab').toLowerCase();
+
+      if (shape === 'cylinder' || shape === 'store' || shape === 'db' || shape === 'tank') {
+        drawIsoCyl(cx, cy, sc, -0.40, ly - 0.14, 0, 0.35, 0.38, ramp, pal.ink, 22, 1.15);
+        drawIsoCyl(cx, cy, sc, 0.40, ly - 0.14, 0, 0.35, 0.38, toneRamp('neutral', pal), pal.ink, 22, 1.15);
+      } else if (shape === 'chamber' || shape === 'core' || shape === 'rack') {
+        drawIsoBox(cx, cy, sc, 0, ly, 0, 1.66, 0.34, 1.06, ramp, pal.ink, 1.15);
+        for (let k = -1; k <= 1; k++) {
+          const led = proj(k * 0.42, ly + 0.04, 0.55, cx, cy, sc);
+          ctx.fillStyle = pal.isDark ? '#F5F7FA' : pal.ink;
+          ctx.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(tick * 2 + k + idx));
+          ctx.beginPath(); ctx.arc(led[0], led[1], 2.2, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      } else if (shape === 'chip' || shape === 'valve') {
+        drawIsoBox(cx, cy, sc, 0, ly, 0, 1.28, 0.24, 0.96, ramp, pal.ink, 1.15);
+      } else {
+        drawIsoBox(cx, cy, sc, 0, ly, 0, 1.78, 0.24, 1.14, ramp, pal.ink, 1.15);
+      }
+
+      // Anchor from upper-right edge of each layer so leader lines never skim across lower tiers
+      const anchor = proj(0.86, ly + 0.14, -0.18, cx, cy, sc);
+      callouts.push({ pt: anchor, idx, label: layer.label || layer.name || layer.id, detail: layer.detail || '', tone: layer.tone || 'neutral' });
+    }
+
+    // Vertical pulse packets flowing across stack layers
+    if (count >= 2) {
+      for (let pIdx = 0; pIdx < 4; pIdx++) {
+        const t = (tick * 0.75 + pIdx * 0.25) % 1;
+        const py = baseY + (1 - t) * totalSpan + 0.12;
+        const pt = proj(0, py, 0.62, cx, cy, sc);
+        ctx.fillStyle = pal.accent;
+        ctx.beginPath(); ctx.arc(pt[0], pt[1], 2.8, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Generously spaced right-aligned leader callouts with stepped elbow leaders
+    const ordered = callouts.sort((a, b) => a.idx - b.idx);
+    const topBand = Math.max(36, h * 0.18);
+    const botBand = h - Math.max(40, h * 0.18);
+    const stepY = count > 1 ? Math.max(44, (botBand - topBand) / (count - 1)) : 0;
+    const lx = Math.max(w * 0.60, Math.min(w - 168, w * 0.63));
+    const elbowX = lx - 16;
+    ordered.forEach((c, i) => {
+      const ty = count === 1 ? h * 0.5 : Math.min(h - 24, topBand + i * stepY);
+      const dotColor = c.tone === 'ok' ? pal.ok : c.tone === 'warn' ? pal.warn : c.tone === 'danger' ? pal.danger : pal.accent;
+      ctx.strokeStyle = pal.line; ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(c.pt[0], c.pt[1]);
+      ctx.lineTo(elbowX, ty);
+      ctx.lineTo(lx - 6, ty);
+      ctx.stroke();
+      ctx.fillStyle = dotColor;
+      ctx.beginPath(); ctx.arc(c.pt[0], c.pt[1], 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pal.ink; ctx.textAlign = 'left';
+      ctx.font = '600 11.5px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(String(c.label).slice(0, 16), lx, ty + 3.5);
+      if (c.detail) {
+        ctx.fillStyle = pal.muted;
+        ctx.font = '400 10px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText(String(c.detail).slice(0, 20), lx, ty + 17);
+      }
+    });
+  }
+
   let cachedPal = null;
+  let destroyed = false;
+  let parsedCustomLayers = null;
+  if (container.dataset.scene3dJson) {
+    try {
+      const parsedCfg = JSON.parse(container.dataset.scene3dJson);
+      if (Array.isArray(parsedCfg?.layers) && parsedCfg.layers.length) parsedCustomLayers = parsedCfg.layers;
+    } catch {}
+  }
   function readPalette() {
     const style = getComputedStyle(document.documentElement);
     const isDark = document.documentElement.dataset.theme === 'dark';
@@ -3760,8 +3959,17 @@ function mount3DScene(container, getParams) {
     if (!reduced) tick += 0.032;
 
     const params = getParams ? getParams() : {};
-    if (preset === 'espresso-machine') {
+    const customLayers = Array.isArray(params.layers) && params.layers.length ? params.layers : parsedCustomLayers;
+    if (customLayers && customLayers.length && (preset === 'custom' || !['espresso-machine', 'server-rack', 'token-bucket', 'pipeline-stage', 'battery-cell'].includes(preset))) {
+      drawCustomAssembly(w, h, params, pal, customLayers);
+    } else if (preset === 'espresso-machine') {
       drawEspressoMachine(w, h, params, pal);
+    } else if (preset === 'token-bucket') {
+      drawTokenBucket(w, h, params, pal);
+    } else if (preset === 'pipeline-stage') {
+      drawPipelineStage(w, h, params, pal);
+    } else if (preset === 'battery-cell') {
+      drawBatteryCell(w, h, params, pal);
     } else {
       drawGenericMachine(w, h, params, pal);
     }
@@ -3779,7 +3987,6 @@ function mount3DScene(container, getParams) {
   }
 
   let io = null;
-  let destroyed = false;
   if ('IntersectionObserver' in window) {
     io = new IntersectionObserver((entries) => {
       if (destroyed) return;
@@ -5437,6 +5644,85 @@ document.querySelectorAll('[data-resonate-sb]').forEach((btn) => {
 document.querySelectorAll('[data-standalone-3d]').forEach((wrap) => {
   const h = mount3DScene(wrap, () => ({ tone: 'ok', flowNorm: 0.55, heatNorm: 0.45 }));
   if (h?.destroy) cleanups.push(h.destroy);
+});
+
+// Universal hover crosshair on standalone (non-sandbox-bound) curve charts!
+document.querySelectorAll('[data-chart-hover][data-chart-meta]').forEach((wrap) => {
+  let meta;
+  try { meta = JSON.parse(wrap.dataset.chartMeta || '{}'); } catch { return; }
+  const svg = wrap.querySelector('.sky-chart-svg');
+  const ph = wrap.querySelector('[data-chart-playhead]');
+  const line = wrap.querySelector('[data-ph-line]');
+  const bg = wrap.querySelector('[data-ph-bg]');
+  const lbl = wrap.querySelector('[data-ph-lbl]');
+  const dotsG = wrap.querySelector('[data-ph-dots]');
+  const liveBar = wrap.querySelector('[data-chart-live-bar]');
+  if (!svg || !ph) return;
+  const plotW = meta.width - meta.padL - meta.padR;
+  const plotH = meta.height - meta.padT - meta.padB;
+  const toneVar = (t) => t === 'ok' ? 'var(--ok)' : t === 'warn' ? 'var(--warn)' : t === 'danger' ? 'var(--danger)' : t === 'muted' ? 'var(--muted)' : 'var(--accent)';
+  svg.addEventListener('pointermove', (e) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const svgX = ((e.clientX - rect.left) / rect.width) * meta.width;
+    const ratio = Math.max(0, Math.min(1, (svgX - meta.padL) / Math.max(1, plotW)));
+    const xVal = Math.round((meta.xMin + ratio * (meta.xMax - meta.xMin)) * 10) / 10;
+    const px = meta.padL + ratio * plotW;
+    ph.style.opacity = '1';
+    line?.setAttribute('x1', px.toFixed(1));
+    line?.setAttribute('x2', px.toFixed(1));
+    const pillW = 84;
+    const pillX = Math.max(meta.padL, Math.min(meta.width - meta.padR - pillW, px - pillW / 2));
+    bg?.setAttribute('x', pillX.toFixed(1));
+    if (lbl) { lbl.setAttribute('x', (pillX + pillW / 2).toFixed(1)); lbl.textContent = `${xVal}${meta.xUnit || ''}`; }
+    const summaries = [];
+    if (dotsG) {
+      dotsG.innerHTML = '';
+      const svgNS = 'http://www.w3.org/2000/svg';
+      for (const s of meta.series || []) {
+        const yVal = interpSeriesY(s.points, xVal);
+        const py = meta.padT + plotH - ((yVal - meta.yMin) / Math.max(1e-6, meta.yMax - meta.yMin)) * plotH;
+        const c = document.createElementNS(svgNS, 'circle');
+        c.setAttribute('cx', px.toFixed(1)); c.setAttribute('cy', py.toFixed(1));
+        c.setAttribute('r', '4.2'); c.setAttribute('fill', toneVar(s.tone));
+        c.setAttribute('stroke', 'var(--canvas)'); c.setAttribute('stroke-width', '1.6');
+        dotsG.appendChild(c);
+        summaries.push(`<span>${escClientHtml(String(s.label || '').slice(0, 8))} <strong>${escClientHtml(yVal)}${escClientHtml(meta.yUnit || '')}</strong></span>`);
+      }
+    }
+    if (liveBar) liveBar.innerHTML = summaries.join('<span class="sky-meta-sep">·</span>');
+  });
+  svg.addEventListener('pointerleave', () => {
+    ph.style.opacity = '0';
+    if (liveBar) liveBar.innerHTML = '';
+  });
+});
+
+// Subtle column-click sorting on :::compare tables
+document.querySelectorAll('.sky-table').forEach((tbl) => {
+  const ths = [...tbl.querySelectorAll('thead th')];
+  const tbody = tbl.querySelector('tbody');
+  if (!ths.length || !tbody) return;
+  ths.forEach((th, colIdx) => {
+    th.style.cursor = 'pointer';
+    th.title = '点击按此列排序';
+    let asc = true;
+    th.addEventListener('click', () => {
+      const rows = [...tbody.querySelectorAll('tr')];
+      rows.sort((a, b) => {
+        const av = a.children[colIdx]?.textContent.trim() || '';
+        const bv = b.children[colIdx]?.textContent.trim() || '';
+        const an = parseFloat(av.replace(/[^\d.-]/g, ''));
+        const bn = parseFloat(bv.replace(/[^\d.-]/g, ''));
+        if (Number.isFinite(an) && Number.isFinite(bn) && !Number.isNaN(an) && !Number.isNaN(bn)) {
+          return asc ? an - bn : bn - an;
+        }
+        return asc ? av.localeCompare(bv, 'zh-CN') : bv.localeCompare(av, 'zh-CN');
+      });
+      asc = !asc;
+      rows.forEach((r) => tbody.appendChild(r));
+    });
+  });
 });
 
 /* --- 8. Interactive UI Mockup Prototype Switcher --- */

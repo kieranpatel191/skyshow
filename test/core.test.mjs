@@ -299,3 +299,91 @@ test('Slice 2: Multi-language codebase scanner resolves Python, Go, Rust, Dart(F
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
 });
+
+test('Slice 3: Declarative 3D assembly, ERD/Timeline/Matrix/Mindmap layouts, Waterfall/Negative charts, and Visual PPTX', () => {
+  withTempHome((dir) => {
+    const doc = `---
+title: SkyShow v2.2 表达力实证
+subtitle: 声明式 3D、10 类拓扑、瀑布追踪图与可视化 PPTX
+---
+:::scene3d id="custom_gpu" preset="custom" title="LLM 推理加速卡 3D 剖面"
+layer: prefill | Prefill 调度层 | shape: slab | tone: accent | detail: 动态批处理
+layer: kv_hbm  | KV-Cache HBM 舱 | shape: cylinder | tone: ok | detail: 80GB 显存带宽
+layer: decode  | Token 流式发射 | shape: chip | tone: warn | detail: 投机解码
+:::
+:::topology id="erd1" kind="erd" title="订单库表关系"
+nodes:
+  - id: users | label: users | fields: id PK, email, plan_tier
+  - id: orders | label: orders | fields: id PK, user_id FK, amount_cents
+edges:
+  - from: users | to: orders | verb: 1:N 下单
+:::
+:::topology id="tl1" kind="timeline" title="发布里程碑"
+nodes:
+  - id: m1 | label: 底座加固 | start: 0 | duration: 2 | badge: v2.0.1
+  - id: m2 | label: 增量协同 | start: 2 | duration: 3 | badge: v2.1.0
+  - id: m3 | label: 3D 升维 | start: 5 | duration: 3 | badge: v2.2.0
+edges:
+  - from: m1 | to: m2 | verb: 交付
+:::
+:::topology id="mx1" kind="matrix" title="技术象限"
+nodes:
+  - id: q1 | label: 高价值低成本 | col: 1 | row: 1
+  - id: q2 | label: 战略重投入 | col: 2 | row: 1
+  - id: q3 | label: 快速修补 | col: 1 | row: 2
+  - id: q4 | label: 延后治理 | col: 2 | row: 2
+:::
+:::topology id="mm1" kind="mindmap" title="能力树"
+nodes:
+  - id: root | label: SkyShow
+  - id: a | label: 3D 引擎
+  - id: b | label: 拓扑引擎
+  - id: a1 | label: 声明式层叠
+  - id: b1 | label: ERD 卡片
+edges:
+  - from: root | to: a | verb: 含
+  - from: root | to: b | verb: 含
+  - from: a | to: a1 | verb: 支
+  - from: b | to: b1 | verb: 支
+:::
+:::chart id="wf1" kind="waterfall" title="请求 P99 追踪瀑布图" xUnit="ms"
+- DNS + TLS | start: 0 | duration: 12 | tone: muted
+- 鉴权网关 | start: 12 | duration: 8 | tone: accent
+- 账本写入 | start: 20 | duration: 26 | tone: warn
+:::
+:::chart id="neg1" kind="bars" title="优化前后延迟净变化" unit="ms"
+- 缓存命中 | value: -34 | tone: ok | note: 显著降低
+- 冷启动首包 | value: 12 | tone: warn | note: 略增
+:::
+:::chart id="solo_curve" kind="curve" title="独立曲线悬停测试" xUnit="并发" yUnit="ms"
+- P99 延迟 | tone: accent | points: 10:15, 50:28, 100:64
+:::
+:::compare id="cmp1" title="架构对比"
+columns: 维度 | 方案 A | 方案 B
+- 延迟 | 8ms | 34ms
+- 复杂度 | 低 | 高
+:::
+:::code lang="ts" title="核心函数" ref="src/app.ts:5"
+export const ok = true;
+:::`;
+
+    const compiled = compileManuscript(doc, { disableLedger: true });
+    assert.equal(compiled.ok, true, `v2.2 doc compile failed: ${JSON.stringify(compiled.validation.errors)}`);
+    assert.ok(compiled.html.includes('drawCustomAssembly'), 'Declarative 3D engine must be bundled');
+    assert.ok(compiled.html.includes('KV-Cache HBM 舱'), 'Custom 3D layers must serialize into HTML');
+    assert.ok(compiled.html.includes('>PK<') && compiled.html.includes('>FK<'), 'ERD layout must render PK/FK badges');
+    assert.ok(compiled.html.includes('sky-timeline-ruler'), 'Timeline layout must render Gantt time ruler');
+    assert.ok(compiled.html.includes('sky-matrix-grid'), 'Matrix layout must render quadrant grid');
+    assert.ok(compiled.html.includes('data-chart-hover="true"'), 'Standalone curve chart must enable hover crosshair');
+    assert.ok(compiled.html.includes('left:50%'), 'Negative bar chart must render diverging 0 baseline');
+
+    // Visual Native PPTX verification (native <a:tbl> + topology boxes + code card + scene3d)
+    const ir = normalizeIR(parseManuscript(doc));
+    const pptxOut = path.join(dir, 'v22-visual.pptx');
+    const pptxRes = exportEditablePptx(ir, pptxOut);
+    assert.equal(pptxRes.ok, true);
+    assert.ok(pptxRes.slideCount >= 10, `Expected >=10 rich slides, got ${pptxRes.slideCount}`);
+    // Decompress slide XMLs? Check raw zip contains native table & all slides cleanly
+    assert.ok(fs.statSync(pptxOut).size > 5000);
+  });
+});

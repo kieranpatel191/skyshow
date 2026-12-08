@@ -32,7 +32,7 @@ function layoutTopology(block) {
     groupMap.get(g).push(n);
   }
 
-  const isHorizontal = ['flow', 'pipeline', 'timeline'].includes(block.kind);
+  const isHorizontal = ['flow', 'pipeline'].includes(block.kind);
   const nodeW = 168;
   const nodeH = 60;
   const gapX = 118;
@@ -42,6 +42,7 @@ function layoutTopology(block) {
 
   const pos = new Map();
   const lanes = [];
+  const extras = { rulerTicks: [], matrixAxes: null };
   let width = 820;
   let height = 340;
 
@@ -50,7 +51,7 @@ function layoutTopology(block) {
     const seqNodeW = cols >= 4 ? 148 : 168;
     const colGap = cols === 2 ? 360 : cols === 3 ? 250 : 196;
     const contentW = (cols - 1) * colGap + seqNodeW;
-    width = Math.max(cols === 2 ? 720 : 760, padX * 2 + contentW);
+    width = Math.max(cols === 2 ? 720 : 760, padX * 2 + contentW + 48);
     const startX = Math.round((width - contentW) / 2);
     const edges = block.edges || [];
     const rowH = 54;
@@ -59,6 +60,112 @@ function layoutTopology(block) {
       const x = startX + idx * colGap;
       const y = 24;
       pos.set(n.id, { x, y, w: seqNodeW, h: 46, cx: x + seqNodeW / 2, cy: y + 23, lifelineBottom: height - 16 });
+    });
+  } else if (block.kind === 'erd') {
+    // Tight auto-fit Entity-Relationship Table Cards (scales crisply inside 6-col Bento half-cards!)
+    const cols = Math.min(3, Math.max(1, nodes.length));
+    const erdW = 210;
+    const erdGapX = 96;
+    const erdGapY = 54;
+    const erdPadX = 28;
+    const erdPadY = 28;
+    const rowsCount = Math.ceil(nodes.length / cols);
+    width = Math.max(480, erdPadX * 2 + cols * erdW + (cols - 1) * erdGapX);
+    const rowHeights = Array.from({ length: rowsCount }, () => 92);
+    nodes.forEach((n, idx) => {
+      const r = Math.floor(idx / cols);
+      const fCount = Math.min(6, (n.fields || []).length);
+      const cardH = Math.max(82, 42 + fCount * 24 + 12);
+      rowHeights[r] = Math.max(rowHeights[r], cardH);
+    });
+    let curY = erdPadY;
+    for (let r = 0; r < rowsCount; r++) {
+      const slice = nodes.slice(r * cols, (r + 1) * cols);
+      const rowW = slice.length * erdW + (slice.length - 1) * erdGapX;
+      const startX = Math.round((width - rowW) / 2);
+      slice.forEach((n, ci) => {
+        const fCount = Math.min(6, (n.fields || []).length);
+        const h = Math.max(82, 42 + fCount * 24 + 12);
+        const x = startX + ci * (erdW + erdGapX);
+        pos.set(n.id, { x, y: curY, w: erdW, h, cx: x + erdW / 2, cy: curY + h / 2, isErd: true });
+      });
+      curY += rowHeights[r] + erdGapY;
+    }
+    height = Math.max(190, curY - erdGapY + erdPadY);
+  } else if (block.kind === 'matrix') {
+    // True 2x2 / NxM Quadrant Grid Matrix!
+    const maxCol = Math.max(2, ...nodes.map((n) => (Number.isFinite(n.col) ? n.col : 2)));
+    const maxRow = Math.max(2, ...nodes.map((n) => (Number.isFinite(n.row) ? n.row : 2)));
+    const cellW = 240;
+    const cellH = 128;
+    width = Math.max(580, padX * 2 + maxCol * cellW + 24);
+    height = Math.max(300, padY * 2 + maxRow * cellH + 24);
+    extras.matrixAxes = { x0: padX + 12, y0: padY + 8, w: maxCol * cellW, h: maxRow * cellH, cols: maxCol, rows: maxRow };
+    const buckets = new Map();
+    nodes.forEach((n, idx) => {
+      const c = Number.isFinite(n.col) ? Math.max(1, n.col) - 1 : idx % maxCol;
+      const r = Number.isFinite(n.row) ? Math.max(1, n.row) - 1 : Math.floor(idx / maxCol) % maxRow;
+      const key = `${c}:${r}`;
+      const list = buckets.get(key) || [];
+      list.push(n);
+      buckets.set(key, list);
+    });
+    for (const [key, list] of buckets.entries()) {
+      const [c, r] = key.split(':').map(Number);
+      const cellX = extras.matrixAxes.x0 + c * cellW;
+      const cellY = extras.matrixAxes.y0 + r * cellH;
+      const itemW = Math.min(184, cellW - 28);
+      const itemH = list.length > 1 ? 48 : 58;
+      list.forEach((n, bi) => {
+        const x = cellX + Math.round((cellW - itemW) / 2);
+        const y = cellY + 18 + bi * (itemH + 10);
+        pos.set(n.id, { x, y, w: itemW, h: itemH, cx: x + itemW / 2, cy: y + itemH / 2 });
+      });
+    }
+  } else if (block.kind === 'timeline') {
+    // Tight auto-fit Horizontal Gantt / Roadmap Timeline with Clean Integer Ticks & Tinted Bars!
+    const items = nodes.map((n, idx) => {
+      const st = Number.isFinite(n.start) ? n.start : idx * 2;
+      const dur = Number.isFinite(n.duration) && n.duration > 0 ? n.duration : 2.5;
+      return { n, st, dur };
+    });
+    const minT = Math.min(0, ...items.map((x) => x.st));
+    const maxT = Math.max(4, ...items.map((x) => x.st + x.dur));
+    const tlPadX = 24;
+    const labelColW = 136;
+    width = 600;
+    const trackX = tlPadX + labelColW;
+    const trackW = width - trackX - tlPadX;
+    const rowH = 56;
+    height = Math.max(195, 58 + items.length * rowH + 16);
+    const span = Math.max(1, maxT - minT);
+    // Clean integer / nice-step ruler ticks (no ugly T1.6 / T3.2!)
+    const rawStep = span / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const norm = rawStep / mag;
+    const niceStep = (norm <= 1.2 ? 1 : norm <= 2.5 ? 2 : norm <= 5.5 ? 5 : 10) * mag;
+    const ticks = [minT];
+    for (let v = Math.ceil(minT / niceStep) * niceStep; v < maxT - niceStep * 0.2; v += niceStep) {
+      const r = Math.round(v * 100) / 100;
+      if (r > minT) ticks.push(r);
+    }
+    ticks.push(maxT);
+    for (const v of ticks) {
+      const tx = trackX + ((v - minT) / span) * trackW;
+      extras.rulerTicks.push({ x: tx, label: `T${v}` });
+    }
+    const barTones = ['accent', 'ok', 'warn', 'accent', 'ok'];
+    items.forEach(({ n, st, dur }, idx) => {
+      const bx = trackX + ((st - minT) / span) * trackW;
+      const bw = Math.max(76, (dur / span) * trackW);
+      const by = 54 + idx * rowH;
+      const finalW = Math.min(bw, width - tlPadX - bx);
+      pos.set(n.id, {
+        x: bx, y: by, w: finalW, h: 36,
+        cx: bx + finalW / 2, cy: by + 18,
+        isTimeline: true, rowLabelX: tlPadX,
+        barTone: barTones[idx % barTones.length],
+      });
     });
   } else if (isHorizontal && groups.length <= 1) {
     const cols = Math.min(4, Math.max(1, nodes.length));
@@ -104,7 +211,7 @@ function layoutTopology(block) {
     const maxCols = Math.max(1, ...layers.map((l) => l.length));
     const smGapX = 160;
     const smGapY = 74;
-    width = Math.max(900, 140 + maxCols * nodeW + (maxCols - 1) * smGapX + 120);
+    width = Math.max(920, 140 + maxCols * nodeW + (maxCols - 1) * smGapX + 160);
     height = 38 + layers.length * nodeH + (layers.length - 1) * smGapY + 38;
     layers.forEach((layer, ri) => {
       const rowW = layer.length * nodeW + (layer.length - 1) * smGapX;
@@ -116,24 +223,48 @@ function layoutTopology(block) {
       });
     });
   } else if (block.kind === 'mindmap') {
-    const count = Math.max(1, nodes.length);
-    width = 880;
-    height = count <= 4 ? 350 : 430;
+    // Hierarchical BFS multi-ring radial tree (zero flat-ring collision!)
+    const rootId = nodes[0]?.id;
+    const depthMap = new Map();
+    const childrenMap = new Map();
+    for (const n of nodes) childrenMap.set(n.id, []);
+    for (const e of block.edges || []) {
+      if (childrenMap.has(e.from) && e.to !== rootId) childrenMap.get(e.from).push(e.to);
+    }
+    if (rootId) {
+      depthMap.set(rootId, 0);
+      const q = [rootId];
+      while (q.length) {
+        const u = q.shift();
+        const d = depthMap.get(u);
+        for (const v of childrenMap.get(u) || []) {
+          if (!depthMap.has(v)) { depthMap.set(v, d + 1); q.push(v); }
+        }
+      }
+    }
+    for (const n of nodes) if (!depthMap.has(n.id)) depthMap.set(n.id, 1);
+    const maxDepth = Math.max(1, ...depthMap.values());
+    width = maxDepth >= 2 ? 1040 : 880;
+    height = maxDepth >= 2 ? 560 : 420;
     const cx0 = width / 2;
     const cy0 = height / 2;
-    const rx = Math.min(320, width * 0.36);
-    const ry = Math.min(140, height * 0.34);
-    nodes.forEach((n, idx) => {
-      let cx, cy;
-      if (idx === 0) {
-        cx = cx0; cy = cy0;
-      } else {
-        const total = Math.max(1, count - 1);
-        const ang = -Math.PI / 2 + (2 * Math.PI * (idx - 1)) / total;
-        cx = cx0 + Math.cos(ang) * rx;
-        cy = cy0 + Math.sin(ang) * ry;
+    const rings = Array.from({ length: maxDepth + 1 }, () => []);
+    for (const n of nodes) rings[depthMap.get(n.id)].push(n);
+    rings.forEach((ringNodes, d) => {
+      if (d === 0) {
+        const n = ringNodes[0];
+        if (n) pos.set(n.id, { x: cx0 - nodeW / 2, y: cy0 - nodeH / 2, w: nodeW, h: nodeH, cx: cx0, cy: cy0 });
+        return;
       }
-      pos.set(n.id, { x: cx - nodeW / 2, y: cy - nodeH / 2, w: nodeW, h: nodeH, cx, cy });
+      const rx = Math.min(width * 0.41, 210 * d);
+      const ry = Math.min(height * 0.40, 128 * d);
+      const total = Math.max(1, ringNodes.length);
+      ringNodes.forEach((n, idx) => {
+        const ang = -Math.PI / 2 + (2 * Math.PI * idx) / total + (d % 2 === 0 ? Math.PI / total : 0);
+        const cx = cx0 + Math.cos(ang) * rx;
+        const cy = cy0 + Math.sin(ang) * ry;
+        pos.set(n.id, { x: cx - nodeW / 2, y: cy - nodeH / 2, w: nodeW, h: nodeH, cx, cy });
+      });
     });
   } else {
     const maxPerGroup = Math.max(1, ...groups.map((g) => groupMap.get(g).length));
@@ -157,16 +288,22 @@ function layoutTopology(block) {
     });
   }
 
-  return { width, height, pos, lanes };
+  return { width, height, pos, lanes, extras };
 }
 
-function buildEdgePath(block, edge, idx, pos, pairCounts, canvasWidth = 840) {
+function buildEdgePath(block, edge, idx, pos, pairCounts, canvasWidth = 840, backEdgeTracker = { count: 0 }) {
   const a = pos.get(edge.from);
   const b = pos.get(edge.to);
   if (!a || !b) return null;
 
   if (block.kind === 'sequence') {
     const y = 104 + idx * 54;
+    // Proper self-call loop arrow when from === to!
+    if (edge.from === edge.to) {
+      const x = a.cx + 4;
+      const d = `M ${x} ${y - 8} L ${x + 44} ${y - 8} L ${x + 44} ${y + 14} L ${x + 4} ${y + 14}`;
+      return { d, mx: x + 48, my: y - 16, seqNum: idx + 1, seqY: y + 6 };
+    }
     const dir = b.cx >= a.cx ? 1 : -1;
     const x1 = a.cx + dir * 4;
     const x2 = b.cx - dir * 8;
@@ -183,15 +320,36 @@ function buildEdgePath(block, edge, idx, pos, pairCounts, canvasWidth = 840) {
     };
   }
 
-  // Planar outer perimeter return arc for state-machine back-edges (e.g., TIME_WAIT -> CLOSED)
+  // Independent staggered right-side gutters for state-machine back-edges so 2+ back-edges NEVER collide!
   if (block.kind === 'state-machine' && a.rank !== undefined && b.rank !== undefined && a.rank > b.rank + 1) {
-    const gutterX = canvasWidth - 42;
+    const slot = backEdgeTracker.count++;
+    const gutterX = canvasWidth - 36 - slot * 22;
     const x1 = a.x + a.w;
     const y1 = a.cy;
     const x2 = b.x + b.w + 4;
     const y2 = b.cy;
-    const d = `M ${x1} ${y1} C ${gutterX + 12} ${y1}, ${gutterX + 12} ${y2}, ${x2} ${y2}`;
-    return { d, mx: gutterX - 24, my: (y1 + y2) / 2 };
+    const d = `M ${x1} ${y1} C ${gutterX + 10} ${y1}, ${gutterX + 10} ${y2}, ${x2} ${y2}`;
+    return { d, mx: gutterX - 24, my: (y1 + y2) / 2 + (slot % 2 === 0 ? -12 : 12) };
+  }
+
+  if (block.kind === 'timeline') {
+    // Crisp orthogonal Gantt dependency step from end of bar A down to start of bar B
+    const x1 = a.x + a.w;
+    const y1 = a.cy;
+    const x2 = b.x - 4;
+    const y2 = b.cy;
+    const dropX = Math.max(x1 - 14, Math.min(x1 + 10, x2 - 8));
+    const d = `M ${x1} ${y1} L ${dropX + 12} ${y1} L ${dropX + 12} ${y2} L ${x2} ${y2}`;
+    return { d, mx: dropX - 18, my: (y1 + y2) / 2 };
+  }
+
+  if (block.kind === 'erd' && Math.abs(a.y - b.y) < 20) {
+    // Clean horizontal ERD relationship line between side-by-side entity cards
+    const right = b.cx >= a.cx;
+    const x1 = right ? a.x + a.w : a.x;
+    const x2 = right ? b.x - 4 : b.x + b.w + 4;
+    const y = Math.min(a.y + a.h, b.y + b.h) - 34;
+    return { d: `M ${x1} ${y} L ${x2} ${y}`, mx: (x1 + x2) / 2, my: y - 14 };
   }
 
   const pairKey = [edge.from, edge.to].sort().join('::');
@@ -287,7 +445,7 @@ function renderSemanticNodeShape(n, p) {
 }
 
 export function renderTopology(block) {
-  const { width, height, pos, lanes } = layoutTopology(block);
+  const { width, height, pos, lanes, extras } = layoutTopology(block);
   const markerId = `arrow_${escHtml(block.id)}`;
 
   const lanesSvg = lanes
@@ -298,6 +456,30 @@ export function renderTopology(block) {
     </g>`
     )
     .join('\n');
+
+  // Optional Timeline ruler or Matrix coordinate axes
+  const timelineRulerSvg = (extras?.rulerTicks || []).length
+    ? `<g class="sky-timeline-ruler">
+        <line x1="${extras.rulerTicks[0].x}" y1="42" x2="${extras.rulerTicks[extras.rulerTicks.length - 1].x}" y2="42" stroke="var(--line-strong)" stroke-width="1"/>
+        ${extras.rulerTicks.map((tk) => `<line x1="${tk.x.toFixed(1)}" y1="42" x2="${tk.x.toFixed(1)}" y2="${height - 16}" stroke="var(--line)" stroke-dasharray="3 3" stroke-width="0.8"/>
+          <text x="${tk.x.toFixed(1)}" y="34" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--muted)">${escHtml(tk.label)}</text>`).join('')}
+      </g>`
+    : '';
+  const matrixAxesSvg = extras?.matrixAxes
+    ? (() => {
+        const mx = extras.matrixAxes;
+        const lines = [];
+        for (let c = 0; c <= mx.cols; c++) {
+          const x = mx.x0 + (mx.w * c) / mx.cols;
+          lines.push(`<line x1="${x}" y1="${mx.y0}" x2="${x}" y2="${mx.y0 + mx.h}" stroke="${c === 1 ? 'var(--line-strong)' : 'var(--line)'}" stroke-width="${c === 1 ? 1.2 : 0.8}" stroke-dasharray="${c === 0 || c === mx.cols ? '0' : '4 3'}"/>`);
+        }
+        for (let r = 0; r <= mx.rows; r++) {
+          const y = mx.y0 + (mx.h * r) / mx.rows;
+          lines.push(`<line x1="${mx.x0}" y1="${y}" x2="${mx.x0 + mx.w}" y2="${y}" stroke="${r === 1 ? 'var(--line-strong)' : 'var(--line)'}" stroke-width="${r === 1 ? 1.2 : 0.8}" stroke-dasharray="${r === 0 || r === mx.rows ? '0' : '4 3'}"/>`);
+        }
+        return `<g class="sky-matrix-grid">${lines.join('')}</g>`;
+      })()
+    : '';
 
   const lifelinesSvg =
     block.kind === 'sequence'
@@ -310,10 +492,11 @@ export function renderTopology(block) {
       : '';
 
   const pairCounts = new Map();
+  const backEdgeTracker = { count: 0 };
   const maxVerbVisual = block.kind === 'sequence' ? 38 : block.kind === 'state-machine' ? 30 : 22;
   const edgesSvg = (block.edges || [])
     .map((e, idx) => {
-      const geom = buildEdgePath(block, e, idx, pos, pairCounts, width);
+      const geom = buildEdgePath(block, e, idx, pos, pairCounts, width, backEdgeTracker);
       if (!geom) return '';
       const rawVerb = geom.seqNum ? `${geom.seqNum}. ${e.verb || ''}` : (e.verb || '');
       const verb = truncLabel(rawVerb, maxVerbVisual);
@@ -354,6 +537,40 @@ export function renderTopology(block) {
     .map((n) => {
       const p = pos.get(n.id);
       if (!p) return '';
+      if (p.isErd) {
+        const fList = (n.fields || []).slice(0, 6);
+        const rowsSvg = fList
+          .map((raw, fi) => {
+            const isPk = /\bPK\b/i.test(raw);
+            const isFk = /\bFK\b/i.test(raw);
+            const clean = raw.replace(/\b(PK|FK)\b/gi, '').trim();
+            const ry = p.y + 52 + fi * 22;
+            const badge = isPk
+              ? `<rect x="${p.x + p.w - 34}" y="${ry - 11}" width="24" height="15" rx="3" fill="var(--accent-soft)"/><text x="${p.x + p.w - 22}" y="${ry}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--accent)">PK</text>`
+              : isFk
+                ? `<rect x="${p.x + p.w - 34}" y="${ry - 11}" width="24" height="15" rx="3" fill="var(--warn-soft)"/><text x="${p.x + p.w - 22}" y="${ry}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--warn)">FK</text>`
+                : '';
+            return `<line x1="${p.x + 8}" y1="${ry - 15}" x2="${p.x + p.w - 8}" y2="${ry - 15}" stroke="var(--line)" stroke-width="0.6"/>
+              <text x="${p.x + 12}" y="${ry}" font-size="11" font-family="var(--font-mono)" fill="var(--ink-soft)">${escHtml(truncLabel(clean, 22))}</text>${badge}`;
+          })
+          .join('');
+        return `<g class="sky-node" data-node-id="${escHtml(n.id)}" data-role="store" tabindex="0" role="button" aria-label="${escHtml(n.label)}">
+          <rect class="sky-node-box" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6"/>
+          <rect x="${p.x + 1}" y="${p.y + 1}" width="${p.w - 2}" height="32" rx="5" fill="var(--accent-soft)"/>
+          <text x="${p.x + 12}" y="${p.y + 21}" font-size="12.5" font-weight="700" fill="var(--ink)">${escHtml(truncLabel(n.label, 22))}</text>
+          ${rowsSvg}
+        </g>`;
+      }
+      if (p.isTimeline) {
+        const tone = p.barTone || 'accent';
+        const fillVar = tone === 'ok' ? 'var(--ok-soft)' : tone === 'warn' ? 'var(--warn-soft)' : 'var(--accent-soft)';
+        const strokeVar = tone === 'ok' ? 'var(--ok)' : tone === 'warn' ? 'var(--warn)' : 'var(--accent)';
+        return `<g class="sky-node" data-node-id="${escHtml(n.id)}" data-role="${escHtml(n.role || 'core')}" tabindex="0" role="button" aria-label="${escHtml(n.label)}">
+          <text x="${p.rowLabelX}" y="${p.cy + 4.5}" font-size="12.5" font-weight="600" fill="var(--ink)">${escHtml(truncLabel(n.label, 16))}</text>
+          <rect class="sky-node-box" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6" style="fill:${fillVar};stroke:${strokeVar};stroke-width:1.5;"/>
+          <text x="${p.cx}" y="${p.cy + 4.5}" text-anchor="middle" font-size="12" font-weight="700" fill="${strokeVar}">${escHtml(truncLabel(n.badge || n.detail || n.label, 18))}</text>
+        </g>`;
+      }
       const title = truncLabel(n.label, 20);
       const sub = truncLabel(n.badge || n.detail || '', 24);
       const needsTopPad = n.role === 'store' || n.role === 'db' || n.role === 'wal' || n.role === 'queue';
@@ -474,6 +691,8 @@ export function renderTopology(block) {
               </marker>
             </defs>
             ${lanesSvg}
+            ${timelineRulerSvg}
+            ${matrixAxesSvg}
             ${lifelinesSvg}
             ${edgesSvg}
             ${nodesSvg}

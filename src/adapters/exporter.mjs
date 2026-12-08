@@ -52,6 +52,42 @@ export function exportMarkdownSummary(ir) {
       lines.push(`## ${b.title || '目录结构'}`);
       for (const it of b.items || []) lines.push(`${'  '.repeat(it.depth || 0)}- \`${it.name}\`${it.note ? ` — ${it.note}` : ''}`);
       lines.push('');
+    } else if (b.type === 'chart') {
+      lines.push(`## ${b.title || '数据图'} (${b.kind})`);
+      for (const bar of b.bars || []) lines.push(`- ${bar.label}：${bar.display || bar.value}${bar.unit || ''}${bar.note ? `（${bar.note}）` : ''}`);
+      for (const s of b.series || []) lines.push(`- ${s.label}：${(s.points || []).length} 个采样点`);
+      lines.push('');
+    } else if (b.type === 'cases') {
+      lines.push(`## ${b.title || '场景对照'}`);
+      for (const c of b.items || []) lines.push(`- **${c.title}**${c.metric ? ` [${c.metric}]` : ''}：${c.symptom || ''}${c.action ? ` → ${c.action}` : ''}`);
+      lines.push('');
+    } else if (b.type === 'compare') {
+      lines.push(`## ${b.title || '横向对比'}`);
+      if (b.columns?.length) {
+        lines.push(`| ${b.columns.join(' | ')} |`, `| ${b.columns.map(() => '---').join(' | ')} |`);
+        for (const r of b.rows || []) lines.push(`| ${r.join(' | ')} |`);
+      }
+      lines.push('');
+    } else if (b.type === 'steps') {
+      lines.push(`## ${b.title || '步骤'}`);
+      (b.items || []).forEach((it, idx) => lines.push(`${idx + 1}. **${it.title}**${it.detail ? ` — ${it.detail}` : ''}`));
+      lines.push('');
+    } else if (b.type === 'mockup') {
+      lines.push(`## ${b.title || '交互原型'}`);
+      for (const st of b.states || []) lines.push(`- ${st.tab}：${st.headline || st.body || ''}`);
+      lines.push('');
+    } else if (b.type === 'scene3d') {
+      lines.push(`## ${b.title || '3D 剖面'} (${b.preset})`);
+      for (const l of b.layers || []) lines.push(`- ${l.label || l.name}${l.detail ? `：${l.detail}` : ''}`);
+      lines.push('');
+    } else if (b.type === 'ask') {
+      lines.push(`## ${b.title || '待拍板问题'}`);
+      for (const opt of b.options || []) lines.push(`- [ ] ${opt}`);
+      lines.push('');
+    } else if (b.type === 'code') {
+      lines.push(`## ${b.title || '代码片段'}${b.ref ? ` (\`${b.ref}\`)` : ''}`, `\`\`\`${b.lang || ''}`, b.content || '', '```', '');
+    } else if (b.type === 'prose' && b.markdown) {
+      lines.push(b.markdown, '');
     }
   }
   return lines.join('\n');
