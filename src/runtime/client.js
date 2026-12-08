@@ -25,6 +25,80 @@ function bootSkyShowRuntime(inputMeta, HOST = null) {
     cleanups.length = 0;
   };
 
+/* --- Pure-Code Web Audio Mechanical Tactility (Muted by Default, 0 MP3s) --- */
+const tactileAudio = (() => {
+  let ctx = null;
+  let enabled = false;
+  let lastTickAt = 0;
+  function getCtx() {
+    if (!enabled || prefersReducedMotion()) return null;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ctx = new AC(); } catch { return null; }
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+  function tone(freq0, freq1, dur, vol, type = 'triangle') {
+    const c = getCtx();
+    if (!c) return;
+    try {
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq0, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq1), now + dur);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    } catch {}
+  }
+  return {
+    isEnabled: () => enabled,
+    setEnabled: (on) => {
+      enabled = Boolean(on);
+      document.querySelectorAll('[data-audio-toggle]').forEach((b) => {
+        b.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        b.classList.toggle('is-active', enabled);
+      });
+      if (enabled) tone(680, 320, 0.028, 0.04, 'sine');
+    },
+    tick: (pitch = 1) => {
+      const now = performance.now();
+      if (now - lastTickAt < 45) return;
+      lastTickAt = now;
+      tone(640 * pitch, 240 * pitch, 0.022, 0.035, 'triangle');
+    },
+    sweetSpot: () => {
+      tone(587.3, 587.3, 0.11, 0.042, 'sine');
+      setTimeout(() => tone(880, 880, 0.14, 0.038, 'sine'), 48);
+    },
+    faultZap: () => {
+      tone(220, 72, 0.105, 0.055, 'sawtooth');
+    },
+    pullShot: () => {
+      tone(92, 152, 0.24, 0.036, 'triangle');
+    },
+  };
+})();
+window.__SKYSHOW_AUDIO__ = tactileAudio;
+document.querySelectorAll('[data-audio-toggle]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const next = !tactileAudio.isEnabled();
+    tactileAudio.setEnabled(next);
+    showToast(next ? '已开启机械微声学手感' : '已切换为静音');
+  }, { signal: sig });
+});
+const topoControllers = new Map();
+const scene3dHandles = new Map();
+const scene3dMounts = [];
+
 const state = {
   view: document.body.dataset.view || 'read',
   slideIdx: 0,
@@ -115,7 +189,7 @@ if (readProgressEl) {
     const maxScroll = scrollHost
       ? Math.max(0, scrollHost.scrollHeight - scrollHost.clientHeight)
       : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    if (maxScroll < 120 || curY < 32) {
+    if (maxScroll < 160 || curY < 72) {
       readProgressEl.classList.remove('is-visible');
       readProgressEl.style.transform = 'scaleX(0)';
       return;
@@ -322,6 +396,8 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   const cameraEl = wrap.querySelector('[data-topo-camera]');
   const zoomLbl = wrap.querySelector('[data-topo-zoom-lbl]');
   const probeBtn = wrap.querySelector('[data-topo-probe]');
+  const chaosBtn = wrap.querySelector('[data-topo-chaos]');
+  const rippleLayer = wrap.querySelector('[data-topo-ripples]');
   const particleLayer = wrap.querySelector('[data-flow-particles]');
   let stepIdx = -1;
   let activeScenarioIdx = -1;
@@ -329,6 +405,8 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   let playTimer = null;
   let probeMode = false;
   let probeStart = null;
+  let chaosMode = false;
+  const chaosFaults = new Set();
   let camScale = 1;
   let camX = 0;
   let camY = 0;
@@ -372,6 +450,9 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     probeStart = null;
     probeBtn?.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (on) {
+      chaosMode = false;
+      chaosFaults.clear();
+      chaosBtn?.setAttribute('aria-pressed', 'false');
       stopPlay();
       setInspector('<span><strong>路径探针已开启</strong> — 请依次点击「起点」与「终点」节点，自动追踪最短调用路径。</span>');
     } else {
@@ -380,6 +461,132 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   }
 
   probeBtn?.addEventListener('click', () => setProbeMode(!probeMode));
+
+  function spawnRipple(nodeId, tone = 'danger') {
+    if (!rippleLayer || prefersReducedMotion()) return;
+    const nodeEl = nodeEls.find((el) => el.dataset.nodeId === nodeId);
+    const box = nodeEl?.querySelector('.sky-node-box');
+    if (!box || typeof box.getBBox !== 'function') return;
+    try {
+      const bb = box.getBBox();
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const ring = document.createElementNS(svgNS, 'circle');
+      ring.setAttribute('cx', (bb.x + bb.width / 2).toFixed(1));
+      ring.setAttribute('cy', (bb.y + bb.height / 2).toFixed(1));
+      ring.setAttribute('r', '18');
+      ring.setAttribute('class', 'sky-chaos-ripple');
+      ring.setAttribute('data-tone', tone);
+      rippleLayer.appendChild(ring);
+      setTimeout(() => ring.remove(), 880);
+    } catch {}
+  }
+
+  function recomputeChaos() {
+    nodeEls.forEach((el) => el.classList.remove('is-active', 'is-dim', 'is-fault', 'is-degraded'));
+    edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim', 'is-reroute'));
+    if (chaosFaults.size === 0) {
+      setInspector('<span><strong>⚡ 故障演练已开启</strong> — 点击任意节点将其断开，实时观察下游级联降级与备用路由自动接管。</span>');
+      return;
+    }
+    const normalEdges = edges.filter((e) => e.kind !== 'fallback');
+    const fallbackEdges = edges.filter((e) => e.kind === 'fallback');
+    const inDeg = new Map((data.nodes || []).map((n) => [n.id, 0]));
+    for (const e of normalEdges) if (inDeg.has(e.to)) inDeg.set(e.to, inDeg.get(e.to) + 1);
+    let roots = (data.nodes || []).filter((n) => n.role === 'entry' || inDeg.get(n.id) === 0).map((n) => n.id);
+    if (!roots.length && data.nodes?.length) roots = [data.nodes[0].id];
+
+    const bfsReach = (startIds, edgeList, blocked) => {
+      const seen = new Set();
+      const q = [];
+      for (const s of startIds) {
+        if (!blocked.has(s) && !seen.has(s)) { seen.add(s); q.push(s); }
+      }
+      while (q.length) {
+        const u = q.shift();
+        for (const e of edgeList) {
+          if (e.from === u && !blocked.has(e.to) && !seen.has(e.to)) {
+            seen.add(e.to);
+            q.push(e.to);
+          }
+        }
+      }
+      return seen;
+    };
+
+    const baselineReach = bfsReach(roots, normalEdges, new Set());
+    const healthyReach = bfsReach(roots, normalEdges, chaosFaults);
+    const rerouteEdgeKeys = new Set();
+    const rescuedReach = new Set(healthyReach);
+    // Activate any fallback edge originating from a healthy/live node toward a non-faulted target!
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const fe of fallbackEdges) {
+        if (!chaosFaults.has(fe.from) && !chaosFaults.has(fe.to) && (rescuedReach.has(fe.from) || !baselineReach.has(fe.from))) {
+          const k = `${fe.from}->${fe.to}`;
+          if (!rerouteEdgeKeys.has(k)) {
+            rerouteEdgeKeys.add(k);
+            const sub = bfsReach([fe.to], normalEdges, chaosFaults);
+            for (const id of sub) {
+              if (!rescuedReach.has(id)) { rescuedReach.add(id); changed = true; }
+            }
+          }
+        }
+      }
+    }
+    const degradedSet = new Set();
+    for (const id of baselineReach) {
+      if (!chaosFaults.has(id) && !rescuedReach.has(id)) degradedSet.add(id);
+    }
+
+    nodeEls.forEach((el) => {
+      const id = el.dataset.nodeId;
+      if (chaosFaults.has(id)) el.classList.add('is-fault');
+      else if (degradedSet.has(id)) el.classList.add('is-degraded');
+      else if (rerouteEdgeKeys.size > 0 && rescuedReach.has(id)) el.classList.add('is-active');
+    });
+    edgeEls.forEach((el) => {
+      const k = el.dataset.edge;
+      const broken = chaosFaults.has(el.dataset.from) || chaosFaults.has(el.dataset.to) || degradedSet.has(el.dataset.from);
+      if (rerouteEdgeKeys.has(k)) {
+        el.classList.add('is-reroute', 'is-active');
+      } else if (broken) {
+        el.classList.add('is-dim');
+      }
+    });
+
+    const faultNames = [...chaosFaults].map((id) => escClientHtml(nodesMap.get(id)?.label || id)).join('、');
+    const degPart = degradedSet.size > 0 ? ` · 下游级联降级 <strong>${degradedSet.size}</strong> 个节点` : ' · 核心下游均保活';
+    const fbPart = rerouteEdgeKeys.size > 0 ? ` · 自动切换 <strong>${rerouteEdgeKeys.size}</strong> 条兜底路由` : '';
+    setInspector(
+      `<span><strong>⚡ 故障注入中</strong>：已断开 <strong>${faultNames}</strong>${degPart}${fbPart}</span><button type="button" class="sky-btn sky-btn-ghost" data-chaos-clear style="padding:2px 9px;font-size:11.5px;">恢复全部节点</button>`
+    );
+    inspector?.querySelector('[data-chaos-clear]')?.addEventListener('click', () => {
+      chaosFaults.clear();
+      window.__SKYSHOW_AUDIO__?.tick?.(1.15);
+      recomputeChaos();
+    });
+  }
+
+  function setChaosMode(on) {
+    chaosMode = on;
+    chaosFaults.clear();
+    chaosBtn?.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) {
+      stopPlay();
+      probeMode = false;
+      probeStart = null;
+      probeBtn?.setAttribute('aria-pressed', 'false');
+      activeScenarioIdx = -1;
+      scenBtns.forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      stepBtns.forEach((b) => b.classList.remove('is-current'));
+      window.__SKYSHOW_AUDIO__?.tick?.(1.12);
+      recomputeChaos();
+    } else {
+      resetAll();
+    }
+  }
+  chaosBtn?.addEventListener('click', () => setChaosMode(!chaosMode));
 
   function traceRoute(fromId, toId) {
     const bfs = (undirected = false) => {
@@ -454,9 +661,13 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
     probeMode = false;
     probeStart = null;
     probeBtn?.setAttribute('aria-pressed', 'false');
+    chaosMode = false;
+    chaosFaults.clear();
+    chaosBtn?.setAttribute('aria-pressed', 'false');
+    if (rippleLayer) rippleLayer.innerHTML = '';
     scenBtns.forEach((b) => b.setAttribute('aria-pressed', 'false'));
-    nodeEls.forEach((el) => el.classList.remove('is-active', 'is-dim', 'is-fault'));
-    edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim'));
+    nodeEls.forEach((el) => el.classList.remove('is-active', 'is-dim', 'is-fault', 'is-degraded'));
+    edgeEls.forEach((el) => el.classList.remove('is-active', 'is-dim', 'is-reroute'));
     stepBtns.forEach((b) => b.classList.remove('is-current'));
     setInspector(null);
   }
@@ -500,6 +711,19 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   scenBtns.forEach((b) => b.addEventListener('click', () => applyScenario(Number(b.dataset.topoScenario))));
 
   function highlightNode(nodeId) {
+    if (chaosMode) {
+      if (chaosFaults.has(nodeId)) {
+        chaosFaults.delete(nodeId);
+        spawnRipple(nodeId, 'ok');
+        window.__SKYSHOW_AUDIO__?.tick?.(1.16);
+      } else {
+        chaosFaults.add(nodeId);
+        spawnRipple(nodeId, 'danger');
+        window.__SKYSHOW_AUDIO__?.faultZap?.();
+      }
+      recomputeChaos();
+      return;
+    }
     if (probeMode) {
       if (!probeStart) {
         probeStart = nodeId;
@@ -651,19 +875,32 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
   });
 
   cleanups.push(stopPlay);
+  topoControllers.set(data.id || wrap.dataset.topology || `topo_${topoControllers.size}`, {
+    applyScenario,
+    resetAll,
+  });
 
-  // Live SVG path flow particles (follows exact cached getPointAtLength geometry; zero CPU offscreen / reduced motion)
+  // Living Topology Optics: 4-dot graduated luminous comet trails flowing along exact SVG paths!
   if (particleLayer && edgeEls.length && !prefersReducedMotion()) {
     const svgNS = 'http://www.w3.org/2000/svg';
+    const tailSpecs = [
+      { r: '4.3', lag: 0, mul: 1.0, head: true },
+      { r: '3.1', lag: 0.024, mul: 0.76, head: false },
+      { r: '2.1', lag: 0.050, mul: 0.48, head: false },
+      { r: '1.3', lag: 0.076, mul: 0.24, head: false },
+    ];
     const runners = edgeEls.slice(0, 14).map((edgeEl, i) => {
       const pathEl = edgeEl.querySelector('path.sky-edge-path');
-      const dot = document.createElementNS(svgNS, 'circle');
-      dot.setAttribute('r', '2.7');
-      dot.setAttribute('class', 'sky-flow-dot');
-      particleLayer.appendChild(dot);
+      const dots = tailSpecs.map((sp) => {
+        const dot = document.createElementNS(svgNS, 'circle');
+        dot.setAttribute('r', sp.r);
+        dot.setAttribute('class', sp.head ? 'sky-flow-dot is-head' : 'sky-flow-dot');
+        particleLayer.appendChild(dot);
+        return { el: dot, lag: sp.lag, mul: sp.mul };
+      });
       let cachedLen = 0;
       try { cachedLen = pathEl && typeof pathEl.getTotalLength === 'function' ? pathEl.getTotalLength() : 0; } catch {}
-      return { edgeEl, pathEl, dot, t: (i * 0.23) % 1, len: cachedLen };
+      return { edgeEl, pathEl, dots, t: (i * 0.23) % 1, len: cachedLen };
     });
     let vis = true;
     let pRaf = null;
@@ -673,15 +910,29 @@ document.querySelectorAll('[data-topology]').forEach((wrap) => {
       for (const r of runners) {
         if (!r.pathEl || typeof r.pathEl.getPointAtLength !== 'function') continue;
         const isAct = r.edgeEl.classList.contains('is-active');
-        const show = hasAnyActive ? isAct : r.edgeEl.dataset.kind !== 'fallback';
-        if (!show) { r.dot.style.opacity = '0'; continue; }
+        const isDim = r.edgeEl.classList.contains('is-dim');
+        const isReroute = r.edgeEl.classList.contains('is-reroute');
+        const show = !isDim && (isReroute || (hasAnyActive ? isAct : r.edgeEl.dataset.kind !== 'fallback'));
+        if (!show) {
+          for (const d of r.dots) d.el.style.opacity = '0';
+          continue;
+        }
         const len = r.len > 12 ? r.len : (r.len = r.pathEl.getTotalLength());
-        if (len < 12) { r.dot.style.opacity = '0'; continue; }
-        r.t = (r.t + (isAct ? 0.014 : 0.0055)) % 1;
-        const pt = r.pathEl.getPointAtLength(r.t * len);
-        r.dot.setAttribute('cx', pt.x.toFixed(1));
-        r.dot.setAttribute('cy', pt.y.toFixed(1));
-        r.dot.style.opacity = isAct ? '0.95' : '0.45';
+        if (len < 12) {
+          for (const d of r.dots) d.el.style.opacity = '0';
+          continue;
+        }
+        r.t = (r.t + (isAct || isReroute ? 0.011 : 0.0048)) % 1;
+        const baseOp = isAct || isReroute ? 0.98 : 0.55;
+        for (const d of r.dots) {
+          const tp = r.t - d.lag;
+          if (tp < 0.01) { d.el.style.opacity = '0'; continue; }
+          const pt = r.pathEl.getPointAtLength(tp * len);
+          d.el.setAttribute('cx', pt.x.toFixed(1));
+          d.el.setAttribute('cy', pt.y.toFixed(1));
+          d.el.classList.toggle('is-reroute', isReroute);
+          d.el.style.opacity = (baseOp * d.mul).toFixed(2);
+        }
       }
       pRaf = requestAnimationFrame(tickParticles);
     }
@@ -1331,6 +1582,8 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   const verdicts = cfg.verdicts || [];
   const chapters = cfg.chapters || [];
   const latestState = { tone: 'ok', flowNorm: 0.5, heatNorm: 0.5 };
+  let prevTone = null;
+  let activeSliderEl = null;
   let tweenRaf = null;
   let sceneHandle = null;
 
@@ -1342,7 +1595,7 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   }
   cleanups.push(cancelTween);
 
-  function solve(overrideValues = null) {
+  function solve(overrideValues = null, fromUser = false) {
     const env = {};
     for (const c of controls) {
       const inp = wrap.querySelector(`[data-sb-ctrl="${c.id}"]`);
@@ -1399,7 +1652,19 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
     const vTitle = wrap.querySelector('[data-sb-verdict-title]');
     const vDetail = wrap.querySelector('[data-sb-verdict-detail]');
     if (matched) {
-      latestState.tone = matched.tone || 'ok';
+      const nextTone = matched.tone || 'ok';
+      // Magnetic Sweet-Spot Detent: chime + golden-ok halo when sliding into the sweet zone!
+      if (fromUser && prevTone && prevTone !== 'ok' && nextTone === 'ok') {
+        window.__SKYSHOW_AUDIO__?.sweetSpot?.();
+        if (activeSliderEl) {
+          activeSliderEl.classList.remove('is-sweet-spot');
+          void activeSliderEl.offsetWidth;
+          activeSliderEl.classList.add('is-sweet-spot');
+          setTimeout(() => activeSliderEl?.classList.remove('is-sweet-spot'), 460);
+        }
+      }
+      prevTone = nextTone;
+      latestState.tone = nextTone;
       if (vBox) vBox.dataset.tone = latestState.tone;
       if (vTitle) vTitle.textContent = matched.title || '';
       if (vDetail) vDetail.textContent = matched.detail || '';
@@ -1463,8 +1728,10 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   wrap.querySelectorAll('[data-sb-ctrl]').forEach((inp) => {
     inp.addEventListener('pointerdown', cancelTween);
     inp.addEventListener('input', () => {
+      activeSliderEl = inp;
       cancelTween();
-      solve();
+      window.__SKYSHOW_AUDIO__?.tick?.(0.95);
+      solve(null, true);
     });
   });
 
@@ -1548,13 +1815,19 @@ document.querySelectorAll('[data-sandbox]').forEach((wrap) => {
   const s3 = wrap.querySelector('[data-scene3d-wrap]');
   if (s3) {
     sceneHandle = mount3DScene(s3, () => latestState);
-    if (sceneHandle?.destroy) cleanups.push(sceneHandle.destroy);
+    if (sceneHandle) {
+      const s3Id = s3.dataset.scene3dId || cfg.id || 'sandbox';
+      scene3dHandles.set(s3Id, sceneHandle);
+      scene3dMounts.push({ el: s3, handle: sceneHandle });
+      if (sceneHandle.destroy) cleanups.push(sceneHandle.destroy);
+    }
   }
   sandboxControllers.set(cfg.id || 'sandbox', {
     wrap,
     tweenToTargets,
     scrubOutputTo,
     pullShot: () => wrap.querySelector('[data-3d-pull]')?.click(),
+    selectChapter: (idx) => wrap.querySelector(`[data-sb-chap="${idx}"]`)?.click(),
   });
 });
 
@@ -1624,8 +1897,80 @@ document.querySelectorAll('[data-resonate-sb]').forEach((btn) => {
 
 document.querySelectorAll('[data-standalone-3d]').forEach((wrap) => {
   const h = mount3DScene(wrap, () => ({ tone: 'ok', flowNorm: 0.55, heatNorm: 0.45 }));
-  if (h?.destroy) cleanups.push(h.destroy);
+  if (h) {
+    const id = wrap.dataset.scene3dId || wrap.dataset.standalone3d || `scene_${scene3dHandles.size}`;
+    scene3dHandles.set(id, h);
+    scene3dMounts.push({ el: wrap, handle: h });
+    if (h.destroy) cleanups.push(h.destroy);
+  }
 });
+
+/* --- 7.5 Scrollytelling Camera Choreography & Subtle Viewport 3D Parallax Breathing --- */
+document.querySelectorAll('[data-scrolly-steps]').forEach((list) => {
+  const targetId = list.dataset.scrollyTarget || '';
+  const items = [...list.querySelectorAll('.sky-step-item.is-scrolly-step')];
+  if (!items.length) return;
+  let activeEl = null;
+
+  function activateStep(item, fromClick = false) {
+    if (!item || (activeEl === item && !fromClick)) return;
+    activeEl = item;
+    items.forEach((it) => it.classList.toggle('is-scrolly-active', it === item));
+    if (item.dataset.scrollyCamera) {
+      try {
+        const cam = JSON.parse(item.dataset.scrollyCamera);
+        const h = (targetId && scene3dHandles.get(targetId)) || [...scene3dHandles.values()][0];
+        h?.setCamera?.(cam);
+      } catch {}
+    }
+    if (item.dataset.scrollyScenario !== undefined) {
+      const scIdx = Number(item.dataset.scrollyScenario);
+      const tc = (targetId && topoControllers.get(targetId)) || [...topoControllers.values()][0];
+      if (tc && Number.isFinite(scIdx)) tc.applyScenario(scIdx);
+    }
+    if (item.dataset.scrollyChapter !== undefined) {
+      const chIdx = Number(item.dataset.scrollyChapter);
+      const sb = (targetId && sandboxControllers.get(targetId)) || [...sandboxControllers.values()][0];
+      if (sb && Number.isFinite(chIdx)) sb.selectChapter?.(chIdx);
+    }
+    if (fromClick) window.__SKYSHOW_AUDIO__?.tick?.(1.08);
+  }
+
+  items.forEach((item) => {
+    item.addEventListener('click', () => activateStep(item, true));
+    item.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateStep(item, true); }
+    });
+  });
+
+  if ('IntersectionObserver' in window && !prefersReducedMotion()) {
+    const ioScrolly = new IntersectionObserver((entries) => {
+      for (const ent of entries) {
+        if (ent.isIntersecting) activateStep(ent.target, false);
+      }
+    }, { root: scrollHost || null, rootMargin: '-28% 0px -42% 0px', threshold: 0.2 });
+    items.forEach((it) => ioScrolly.observe(it));
+    cleanups.push(() => ioScrolly.disconnect());
+  }
+});
+
+if (scene3dMounts.length && !prefersReducedMotion()) {
+  let parallaxRaf = null;
+  cleanups.push(() => { if (parallaxRaf) cancelAnimationFrame(parallaxRaf); });
+  const sync3dBreath = () => {
+    parallaxRaf = null;
+    const vh = scrollHost ? scrollHost.clientHeight : window.innerHeight;
+    if (!vh) return;
+    for (const m of scene3dMounts) {
+      const r = m.el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > vh) continue;
+      const centerRatio = ((r.top + r.height / 2) / vh) * 2 - 1; // -1..+1
+      m.handle.setScrollOffset?.(centerRatio * 0.14);
+    }
+  };
+  const onParallaxScroll = () => { if (!parallaxRaf) parallaxRaf = requestAnimationFrame(sync3dBreath); };
+  (scrollHost || window).addEventListener('scroll', onParallaxScroll, { passive: true, signal: sig });
+}
 
 // Universal hover crosshair on standalone (non-sandbox-bound) curve charts!
 document.querySelectorAll('[data-chart-hover][data-chart-meta]').forEach((wrap) => {

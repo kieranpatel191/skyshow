@@ -167,14 +167,20 @@ export function renderCompare(block) {
 }
 
 export function renderSteps(block) {
+  const isScrolly = Boolean(block.scrolly);
   const items = (block.items || [])
-    .map(
-      (it, idx) => `<div class="sky-step-item">
-      <div class="sky-step-idx">${String(idx + 1).padStart(2, '0')}${it.badge ? ` · ${escHtml(it.badge)}` : ''}</div>
+    .map((it, idx) => {
+      const attrs = [];
+      if (it.camera) attrs.push(`data-scrolly-camera="${escHtml(JSON.stringify(it.camera))}"`);
+      if (it.scenario !== null && it.scenario !== undefined) attrs.push(`data-scrolly-scenario="${escHtml(String(it.scenario))}"`);
+      if (it.chapter !== null && it.chapter !== undefined) attrs.push(`data-scrolly-chapter="${escHtml(String(it.chapter))}"`);
+      const interactiveAttr = isScrolly ? ' tabindex="0" role="button"' : '';
+      return `<div class="sky-step-item${isScrolly ? ' is-scrolly-step' : ''}"${interactiveAttr} ${attrs.join(' ')}>
+      <div class="sky-step-idx">${String(idx + 1).padStart(2, '0')}${it.badge ? ` · ${escHtml(it.badge)}` : ''}${it.camera || it.scenario !== null ? ' <span class="sky-step-cam-tag">联动镜头</span>' : ''}</div>
       <div class="sky-step-title">${renderInlineMd(it.title)}</div>
       ${it.detail ? `<div class="sky-step-detail">${renderInlineMd(it.detail)}</div>` : ''}
-    </div>`
-    )
+    </div>`;
+    })
     .join('');
   return `<div class="sky-sec-head">
       <div>
@@ -182,7 +188,7 @@ export function renderSteps(block) {
         ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
       </div>
     </div>
-    <div class="sky-steps-list">${items}</div>`;
+    <div class="sky-steps-list${isScrolly ? ' is-scrolly-list' : ''}"${isScrolly ? ` data-scrolly-steps data-scrolly-target="${escHtml(block.target || '')}"` : ''}>${items}</div>`;
 }
 
 function highlightLineRaw(raw, lang = 'text') {

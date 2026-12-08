@@ -387,3 +387,59 @@ export const ok = true;
     assert.ok(fs.statSync(pptxOut).size > 5000);
   });
 });
+
+test('v2.3.0: 3D physical optics/X-Ray/raycasting, Topology Chaos Mode, Scrollytelling camera steps & Web Audio tactility', () => {
+  const doc = `---
+title: SkyShow v2.3 物理级视效与交互实证
+register: roastery
+---
+:::sandbox id="lab_v23" title="3D 物理萃取台"
+controls:
+  - id: grind | label: 研磨 | min: 1 | max: 10 | step: 0.5 | default: 4.5 | unit: 档
+  - id: temp  | label: 水温 | min: 86 | max: 96 | step: 1 | default: 93 | unit: °C
+formulas:
+  - id: flow_time | expr: round(60 - grind * 7, 1)
+  - id: ey        | expr: round(12 + flow_time * 0.28, 1)
+readouts:
+  - id: flow_time | label: 出液时长 | unit: 秒 | target: 25..32
+  - id: ey        | label: 萃取率   | unit: %  | target: 18..22
+verdicts:
+  - when: ey < 18 | tone: warn | title: 偏酸 | detail: 调细
+  - when: default | tone: ok   | title: 平衡 | detail: 甜感带
+scene3d:
+  preset: espresso-machine
+  title: 3D 浓缩机物理剖面
+:::
+:::steps id="walk1" scrolly="true" target="lab_v23" title="分步透视镜头"
+1. 俯视水路全局 | 先看顶部热交换布局 | camera: az=0.78, el=1.02, explode=0
+2. 开启 X 光透视内胆 | 剖开外罩直视黄铜 PID 锅炉 | camera: az=0.35, el=0.42, xray=0.72, focus=boiler_core
+:::
+:::topology id="ha_v23" kind="architecture" title="双活容灾拓扑"
+nodes:
+  - id: gw | label: 支付网关 | role: entry | group: 接入层
+  - id: p1 | label: 主账本库 | role: store | group: 数据层
+  - id: b1 | label: 本地 WAL | role: wal   | group: 兜底层
+edges:
+  - from: gw | to: p1 | verb: 同步写入 | kind: sync
+  - from: gw | to: b1 | verb: 断网降级落盘 | kind: fallback
+:::`;
+
+  const parsed = parseManuscript(doc);
+  const stepsBlock = parsed.blocks.find((b) => b.type === 'steps');
+  assert.equal(stepsBlock.scrolly, true, 'Steps with camera hooks must mark scrolly=true');
+  assert.equal(stepsBlock.target, 'lab_v23');
+  assert.equal(stepsBlock.items[1].camera.xray, 0.72);
+  assert.equal(stepsBlock.items[1].camera.focusPart, 'boiler_core');
+
+  const compiled = compileManuscript(doc, { disableLedger: true });
+  assert.equal(compiled.ok, true, `v2.3 compile failed: ${JSON.stringify(compiled.validation.errors)}`);
+  assert.ok(compiled.html.includes('data-3d-xray'), '3D stage must include X-Ray cutaway slicer');
+  assert.ok(compiled.html.includes('data-3d-view="top"'), '3D stage must include 1-click viewpoint pills');
+  assert.ok(compiled.html.includes('data-3d-inspect'), '3D stage must include part telemetry inspect pill');
+  assert.ok(compiled.html.includes('data-audio-toggle'), '3D stage must include muted-by-default Web Audio toggle');
+  assert.ok(compiled.html.includes('drawXRayPlane') && compiled.html.includes('boiler_core'), '3D engine must embed X-Ray plane & internal copper boiler coil');
+  assert.ok(compiled.html.includes('data-topo-chaos') && compiled.html.includes('data-topo-ripples'), 'Topology must include interactive Chaos Mode button & ripple layer');
+  assert.ok(compiled.html.includes('recomputeChaos') && compiled.html.includes('is-reroute'), 'Runtime must include live BFS cascade & fallback rerouting');
+  assert.ok(compiled.html.includes('data-scrolly-steps') && compiled.html.includes('data-scrolly-camera'), 'Steps must emit Scrollytelling camera attributes');
+  assert.ok(compiled.html.includes('feTurbulence'), 'Roastery/Editorial registers must embed zero-asset procedural paper grain');
+});

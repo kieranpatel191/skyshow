@@ -134,8 +134,12 @@ pin: 1 | 标注标题 | 说明原因 | server/routes.ts:18
 :::
 
 :::steps id="flow1" span=12 title="落地步骤"
-- 准备阶段 | 先跑基线测试 | badge: Step 1
-- 灰度发布 | 放量 5% 观察 P99 | badge: Step 2
+# 普通步骤卡：
+- 准备阶段 | 先跑基线测试 | Step 1
+- 灰度发布 | 放量 5% 观察 P99 | Step 2
+# 或开启 Scrollytelling 分步镜头联动（scrolly="true" target="scene3d或topology的id"）：
+# 1. 透视内胆 | 滚到或点击此卡自动旋转 3D 镜头并推开 X 光剖面 | camera: az=0.35, el=0.42, xray=0.7, explode=1, focus=boiler_core
+# 2. 断网演练 | 自动触发拓扑情景推演 | scenario: 0
 :::
 
 :::code lang="ts" title="核心实现" ref="src/app.ts:12" span=12

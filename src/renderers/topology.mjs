@@ -604,11 +604,13 @@ export function renderTopology(block) {
 
   const steps = block.steps || [];
   const isSequence = block.kind === 'sequence';
-  const camTools = `<div style="display:flex;align-items:center;gap:4px;">
+  const supportsChaos = !isSequence && !['timeline', 'erd', 'matrix'].includes(block.kind) && (block.edges || []).length > 0;
+  const camTools = `<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
     <button type="button" class="sky-btn sky-btn-ghost" data-topo-zoom="-1" title="缩小" style="padding:3px 7px;">−</button>
     <button type="button" class="sky-btn sky-btn-ghost" data-topo-zoom="0" title="适应画布" style="padding:3px 7px;font-size:11px;" data-topo-zoom-lbl>100%</button>
     <button type="button" class="sky-btn sky-btn-ghost" data-topo-zoom="1" title="放大" style="padding:3px 7px;">+</button>
     ${isSequence ? '' : '<button type="button" class="sky-btn sky-btn-ghost" data-topo-probe aria-pressed="false" title="点两个节点追踪最短路径" style="padding:3px 8px;font-size:11.5px;">路径探针</button>'}
+    ${supportsChaos ? '<button type="button" class="sky-btn sky-btn-ghost sky-chaos-btn" data-topo-chaos aria-pressed="false" title="点击任意节点实时注入断网故障并推演级联降级与兜底路由" style="padding:3px 8px;font-size:11.5px;">⚡ 注入故障</button>' : ''}
   </div>`;
 
   const stepBar = steps.length
@@ -697,6 +699,7 @@ export function renderTopology(block) {
             ${edgesSvg}
             ${nodesSvg}
             ${dimSvg}
+            <g class="sky-topo-ripples" data-topo-ripples aria-hidden="true"></g>
             <g class="sky-flow-particles" data-flow-particles aria-hidden="true"></g>
           </svg>
         </div>

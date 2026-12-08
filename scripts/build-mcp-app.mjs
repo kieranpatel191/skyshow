@@ -202,7 +202,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); 
 #skyStageMount { padding-top: 18px; padding-bottom: 92px; }
 /* Hide legacy floating bar inside MCP App since Shell owns the native Respond bar! */
 .shell-app .sky-float-bar { display: none !important; }
-.shell-app .sky-read-progress, .shell-app .sky-deck-progress { top: 42px; }
+.shell-app .sky-read-progress, .shell-app .sky-deck-progress { position: absolute; top: 40px; left: 0; width: 100%; height: 2px; z-index: 55; }
 
 /* Native Bottom Respond Floating Bar (Hidden until user acts!) */
 .shell-respond-bar {

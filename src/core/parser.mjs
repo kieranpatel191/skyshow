@@ -509,13 +509,60 @@ function parseStepsBlock(lines, attrs) {
     const m = t.match(/^(?:\d+\.|-)\s*(.*)$/);
     if (!m) continue;
     const parts = splitPipeFields(m[1]);
+    const positional = [];
+    let camera = null;
+    let scenario = null;
+    let chapter = null;
+    for (const seg of parts) {
+      const kvM = seg.match(/^(camera|scenario|chapter)\s*:\s*(.+)$/i);
+      if (kvM) {
+        const k = kvM[1].toLowerCase();
+        const v = kvM[2].trim();
+        if (k === 'camera') {
+          const camObj = {};
+          for (const pair of v.split(/[,，]/)) {
+            const [ck, cv] = pair.split('=').map((s) => s.trim());
+            if (!ck || cv === undefined) continue;
+            if (ck === 'az' || ck === 'el' || ck === 'xray') {
+              const num = Number(cv);
+              if (Number.isFinite(num)) camObj[ck] = num;
+            } else if (ck === 'explode' || ck === 'exploded') {
+              camObj.exploded = cv === '1' || cv === 'true';
+            } else if (ck === 'focus' || ck === 'focusPart') {
+              camObj.focusPart = cv;
+            }
+          }
+          if (Object.keys(camObj).length) camera = camObj;
+        } else if (k === 'scenario') {
+          const n = Number(v);
+          if (Number.isFinite(n)) scenario = n;
+        } else if (k === 'chapter') {
+          const n = Number(v);
+          if (Number.isFinite(n)) chapter = n;
+        }
+      } else {
+        positional.push(seg);
+      }
+    }
     items.push({
-      title: parts[0] || '',
-      detail: parts[1] || '',
-      badge: parts[2] || '',
+      title: positional[0] || '',
+      detail: positional[1] || '',
+      badge: positional[2] || '',
+      camera,
+      scenario,
+      chapter,
     });
   }
-  return { type: 'steps', title: attrs.title || '演进路径', caption: attrs.caption || '', items };
+  const hasStageHooks = items.some((it) => it.camera || it.scenario !== null || it.chapter !== null);
+  return {
+    type: 'steps',
+    id: attrs.id || '',
+    title: attrs.title || '演进路径',
+    caption: attrs.caption || '',
+    scrolly: attrs.scrolly === 'true' || hasStageHooks,
+    target: attrs.target || '',
+    items,
+  };
 }
 
 function parseAskBlock(lines, attrs) {

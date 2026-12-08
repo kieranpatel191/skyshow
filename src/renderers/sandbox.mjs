@@ -66,17 +66,33 @@ export function renderSandbox(block) {
   const preset = block.scene3d?.preset || 'espresso-machine';
   const supportsPull = preset === 'espresso-machine';
   const scene3dHtml = block.scene3d
-    ? `<div class="sky-3d-stage" data-scene3d-wrap data-scene-preset="${escHtml(preset)}">
+    ? `<div class="sky-3d-stage" data-scene3d-wrap data-scene3d-id="${escHtml(block.id)}" data-scene-preset="${escHtml(preset)}">
         <div class="sky-3d-head">
           <span>${escHtml(block.scene3d.title || '3D 交互剖面')}</span>
-          <div style="display:flex;gap:6px;align-items:center;">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
             ${supportsPull ? '<button type="button" class="sky-btn sky-btn-primary" data-3d-pull style="padding:3px 10px;font-size:11.5px;">萃一杯</button>' : ''}
             <button type="button" class="sky-btn" data-3d-cutaway style="padding:3px 8px;font-size:11px;">剖面展开</button>
             <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-3d-reset style="padding:3px 8px;font-size:11px;">归位</button>
           </div>
         </div>
-        <canvas class="sky-3d-canvas" data-scene3d-canvas width="540" height="300" aria-label="${escHtml(block.scene3d.title || '3D 交互剖面')}"></canvas>
-        <span class="sky-3d-hint" data-3d-hint aria-hidden="true">拖拽旋转 3D 视图</span>
+        <div class="sky-3d-canvas-wrap">
+          <canvas class="sky-3d-canvas" data-scene3d-canvas width="540" height="300" aria-label="${escHtml(block.scene3d.title || '3D 交互剖面')}"></canvas>
+          <span class="sky-3d-inspect" data-3d-inspect aria-live="polite"></span>
+          <span class="sky-3d-hint" data-3d-hint aria-hidden="true">拖拽旋转 · 点击部件检视</span>
+        </div>
+        <div class="sky-3d-foot">
+          <div class="sky-3d-views" role="group" aria-label="快捷视角">
+            <button type="button" class="sky-3d-pill is-active" data-3d-view="iso">轴测</button>
+            <button type="button" class="sky-3d-pill" data-3d-view="top">俯视</button>
+            <button type="button" class="sky-3d-pill" data-3d-view="side">侧剖</button>
+          </div>
+          <label class="sky-3d-xray-ctrl">
+            <span>X 光</span>
+            <input type="range" class="sky-xray-range" min="0" max="100" step="1" value="0" data-3d-xray style="--pct:0%;" />
+            <span class="sky-3d-xray-val" data-3d-xray-val>关</span>
+          </label>
+          <button type="button" class="sky-3d-pill" data-audio-toggle aria-pressed="false" title="开启纯代码机械微声学手感">声学</button>
+        </div>
         ${supportsPull ? '<div class="sky-tally-strip" data-3d-tally></div>' : ''}
       </div>`
     : '';
@@ -133,7 +149,7 @@ export function renderScene3dStandalone(block) {
         ${block.caption ? `<p class="sky-sec-caption">${renderInlineMd(block.caption)}</p>` : ''}
       </div>
     </div>
-    <div class="sky-3d-stage" data-standalone-3d="${escHtml(block.id)}" data-scene-preset="${escHtml(block.preset || 'cutaway-machine')}" data-scene3d-json="${payload}">
+    <div class="sky-3d-stage" data-standalone-3d="${escHtml(block.id)}" data-scene3d-id="${escHtml(block.id)}" data-scene-preset="${escHtml(block.preset || 'cutaway-machine')}" data-scene3d-json="${payload}">
       <div class="sky-3d-head">
         <span>${escHtml(block.title || '3D 交互剖面')}</span>
         <div style="display:flex;gap:6px;">
@@ -141,6 +157,23 @@ export function renderScene3dStandalone(block) {
           <button type="button" class="sky-btn sky-btn-ghost is-hidden" data-3d-reset style="padding:2px 8px;font-size:11px;">归位</button>
         </div>
       </div>
-      <canvas class="sky-3d-canvas" data-scene3d-canvas width="920" height="320" aria-label="${escHtml(block.title || '3D 正交视图')}"></canvas>
+      <div class="sky-3d-canvas-wrap">
+        <canvas class="sky-3d-canvas" data-scene3d-canvas width="920" height="320" aria-label="${escHtml(block.title || '3D 正交视图')}"></canvas>
+        <span class="sky-3d-inspect" data-3d-inspect aria-live="polite"></span>
+        <span class="sky-3d-hint" data-3d-hint aria-hidden="true">拖拽旋转 · 点击部件检视</span>
+      </div>
+      <div class="sky-3d-foot">
+        <div class="sky-3d-views" role="group" aria-label="快捷视角">
+          <button type="button" class="sky-3d-pill is-active" data-3d-view="iso">轴测</button>
+          <button type="button" class="sky-3d-pill" data-3d-view="top">俯视</button>
+          <button type="button" class="sky-3d-pill" data-3d-view="side">侧剖</button>
+        </div>
+        <label class="sky-3d-xray-ctrl">
+          <span>X 光</span>
+          <input type="range" class="sky-xray-range" min="0" max="100" step="1" value="0" data-3d-xray style="--pct:0%;" />
+          <span class="sky-3d-xray-val" data-3d-xray-val>关</span>
+        </label>
+        <button type="button" class="sky-3d-pill" data-audio-toggle aria-pressed="false" title="开启纯代码机械微声学手感">声学</button>
+      </div>
     </div>`;
 }
