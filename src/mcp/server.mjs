@@ -37,27 +37,13 @@ const ROOT_DIR = path.resolve(__dirname, '..', '..');
 export const APP_URI = 'ui://skyshow/studio.html';
 export const APP_MIME = 'text/html;profile=mcp-app';
 
-const AUX_PANE_META = {
-  ui: { resourceUri: APP_URI },
-  'com.google.antigravity/ui': {
-    entrypoints: [{ type: 'aux_pane', title: 'SkyShow' }],
-  },
-};
-
-const GLOBAL_STUDIO_META = {
+const UNIFIED_PANE_META = {
   ui: { resourceUri: APP_URI },
   'com.google.antigravity/ui': {
     entrypoints: [
-      { type: 'aux_pane', title: 'SkyShow 工作台' },
+      { type: 'aux_pane', title: 'SkyShow' },
       { type: 'global', title: 'SkyShow' },
     ],
-  },
-};
-
-const SCAN_PANE_META = {
-  ui: { resourceUri: APP_URI },
-  'com.google.antigravity/ui': {
-    entrypoints: [{ type: 'aux_pane', title: 'SkyShow 架构图' }],
   },
 };
 
@@ -108,18 +94,20 @@ export const TOOLS = [
     name: 'skyshow_compile',
     title: 'SkyShow',
     description:
-      'Compile a compact .skyshow.md semantic manuscript (~1/8 tokens) into an interactive visualization and open/update it in the Antigravity side pane. Calling with {} opens the latest work in SkyShow.',
+      'Unified SkyShow side-pane & global workbench tool: compile a compact .skyshow.md semantic manuscript (~1/8 tokens), scan a repoPath, or open a specific workId/tab (canvas|settings|inbox) in the single SkyShow side pane. Calling with {} opens the latest work.',
     inputSchema: {
       type: 'object',
       properties: {
-        manuscript: { type: 'string', description: 'Compact .skyshow.md semantic manuscript. Optional when opening existing work.' },
+        manuscript: { type: 'string', description: 'Compact .skyshow.md semantic manuscript. Optional when opening existing work, tab, or scanning repoPath.' },
+        repoPath: { type: 'string', description: 'Optional local codebase path to scan and visualize directly in the SkyShow side pane.' },
         workId: { type: 'string' },
+        tab: { type: 'string', enum: ['canvas', 'settings', 'inbox'] },
         outputPath: { type: 'string' },
         bridgeUrl: { type: 'string' },
         workspaceRoot: { type: 'string' },
       },
     },
-    _meta: AUX_PANE_META,
+    _meta: UNIFIED_PANE_META,
   },
   {
     name: 'skyshow_render_inline',
@@ -139,9 +127,9 @@ export const TOOLS = [
   },
   {
     name: 'skyshow_open_studio',
-    title: 'SkyShow',
+    title: 'SkyShow Studio Data',
     description:
-      'Open the SkyShow interactive gallery, preferences, and feedback studio (full-page global workbench or specific work/settings tab). All arguments are optional.',
+      'Return current SkyShow Studio state/work metadata (for side-pane visual display, prefer skyshow_compile with optional workId/tab).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -149,23 +137,21 @@ export const TOOLS = [
         tab: { type: 'string', enum: ['canvas', 'settings', 'inbox'] },
       },
     },
-    _meta: GLOBAL_STUDIO_META,
   },
   {
     name: 'skyshow_scan_repo',
-    title: 'SkyShow Repo Architecture',
+    title: 'SkyShow Repo Scanner',
     description:
-      'Scan a local code repository to produce an evidence-grounded architecture topology & diagnosis with clickable file:line refs, compiling directly to an interactive visualization in the side pane.',
+      'Scan a local code repository to produce an evidence-grounded architecture topology & diagnosis manuscript (to display directly in the side pane, pass repoPath to skyshow_compile or compile here).',
     inputSchema: {
       type: 'object',
       required: ['repoPath'],
       properties: {
         repoPath: { type: 'string' },
-        compile: { type: 'boolean', description: 'Default true when visualizing in UI.' },
+        compile: { type: 'boolean', description: 'Default true.' },
         outputPath: { type: 'string' },
       },
     },
-    _meta: SCAN_PANE_META,
   },
   {
     name: 'skyshow_read_feedback',
@@ -395,13 +381,27 @@ export async function handleToolCall(name, args = {}) {
     return { ok: validation.ok, validation, resolvedStyle: ir.style };
   }
   if (name === 'skyshow_compile') {
-    // Entrypoint launch calls skyshow_compile with {} -> gracefully open latest work or Studio!
+    // Unified side-pane driver: supports repoPath scan, manuscript compile, or opening existing workId/tab!
+    if (args.repoPath && (!args.manuscript || !String(args.manuscript).trim())) {
+      const absRepo = path.resolve(args.repoPath);
+      const scanned = scanCodebase(absRepo);
+      const compiled = compileAndRegister(
+        {
+          manuscript: scanned.manuscript,
+          workId: args.workId,
+          outputPath: args.outputPath,
+          workspaceRoot: absRepo,
+        },
+        'pane'
+      );
+      return { ...compiled, nodeCount: scanned.nodeCount, edgeCount: scanned.edgeCount, hasCycle: scanned.hasCycle };
+    }
     if (!args.manuscript || !String(args.manuscript).trim()) {
       const works = listWorks();
       const target = (args.workId && works.find((w) => w.id === args.workId)) || works[0] || null;
       return {
         ok: true,
-        view: target ? 'work' : 'studio',
+        view: args.tab || (target ? 'work' : 'studio'),
         surface: 'pane',
         workId: target?.id || '',
         title: target?.title || 'SkyShow',

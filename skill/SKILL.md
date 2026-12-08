@@ -19,10 +19,10 @@ description: >-
 
 | 场景 | 调用工具 | 呈现位置 |
 | :--- | :--- | :--- |
-| 系统架构 / 协议状态机 / 方案决策树 / 3D 因果沙盒 / 长专题 | `skyshow_compile` | **右侧辅助栏（`aux_pane`）自动弹出并实时更新** |
-| 扫描本地代码仓库真实依赖与循环风险 | `skyshow_scan_repo` | **自动编译并在画布中支持 `@ file:line` 直跳源码** |
+| 系统架构 / 协议状态机 / 方案决策树 / 3D 因果沙盒 / 长专题 | `skyshow_compile` (`manuscript`) | **统一驱动唯一的 SkyShow 侧边栏画布（`aux_pane`）** |
+| 扫描本地代码仓库真实依赖与循环风险 | `skyshow_compile` (`repoPath`) | **原地编译并在同一侧边栏支持 `@ file:line` 直跳源码** |
+| 打开全部作品库、偏好设置或回传记录 | `skyshow_compile` (`tab` / `{}`) | **原地切到对应视图，不新开多余标签页** |
 | 轻量单图（单条趋势曲线、小型对比、3 项快速拍板） | `skyshow_render_inline` | **聊天流内联卡（自适应高度 ≤800px）** |
-| 打开全部作品库、偏好设置或回传记录 | `skyshow_open_studio` | **右侧栏或左侧全局工作台（`global`）** |
 
 ## 3. 编写高质量 `.skyshow.md` 源稿
 

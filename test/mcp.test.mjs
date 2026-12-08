@@ -101,18 +101,16 @@ test('MCP stdio server handles MCP Apps resources, entrypoints, app-only tools &
     assert.ok(resRead.text.includes('__SKYSHOW_BOOT__'), 'Bundled MCP App shell must contain runtime boot hook');
     assert.ok(Buffer.byteLength(resRead.text, 'utf8') < 10 * 1024 * 1024, 'App shell HTML must be < 10 MiB');
 
-    // Verify tool metadata: aux_pane, global, inline, and app-only visibility
+    // Verify SINGLE unified entrypoint (only skyshow_compile owns aux_pane + global -> ZERO duplicate menu items!)
     const tools = res[3].result.tools;
     const compileTool = tools.find((t) => t.name === 'skyshow_compile');
-    const studioTool = tools.find((t) => t.name === 'skyshow_open_studio');
     const inlineTool = tools.find((t) => t.name === 'skyshow_render_inline');
     const appLoadTool = tools.find((t) => t.name === 'skyshow_app_load_work');
+    const allWithEntrypoints = tools.filter((t) => t._meta?.['com.google.antigravity/ui']?.entrypoints?.length);
+    assert.equal(allWithEntrypoints.length, 1, 'Exactly ONE tool should own UI entrypoints so the + menu never duplicates SkyShow');
     assert.equal(compileTool._meta.ui.resourceUri, 'ui://skyshow/studio.html');
-    assert.equal(compileTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
-    assert.ok(studioTool._meta['com.google.antigravity/ui'].entrypoints.some((e) => e.type === 'global'));
-    assert.ok(studioTool._meta['com.google.antigravity/ui'].entrypoints.some((e) => e.type === 'aux_pane'));
-    const scanTool = tools.find((t) => t.name === 'skyshow_scan_repo');
-    assert.equal(scanTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
+    assert.ok(compileTool._meta['com.google.antigravity/ui'].entrypoints.some((e) => e.type === 'aux_pane'));
+    assert.ok(compileTool._meta['com.google.antigravity/ui'].entrypoints.some((e) => e.type === 'global'));
     assert.equal(inlineTool._meta.ui.resourceUri, 'ui://skyshow/studio.html');
     assert.deepEqual(appLoadTool._meta.ui.visibility, ['app']);
 
