@@ -18,6 +18,7 @@ import {
   removeTasteNote,
   listWorks,
   registerWork,
+  deleteWork,
   listFeedback,
   appendFeedback,
   ensureHomeDir,
@@ -1044,7 +1045,22 @@ export function startStudioServer(options = {}) {
           const { srcPath } = findWorkFiles(w.id, extraStaticDirs, extraSourceDirs);
           return { ...w, hasSource: Boolean(srcPath) };
         });
-        sendJson(res, 200, { ok: true, works });
+        sendJson(res, 200, { ok: true, works }, corsOrigin);
+        return;
+      }
+
+      if (pathname.startsWith('/api/works/') && req.method === 'DELETE') {
+        const workId = pathname.slice('/api/works/'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+        const r = deleteWork(workId);
+        sendJson(res, 200, { ok: r.ok, works: r.works }, corsOrigin);
+        return;
+      }
+
+      if (pathname.startsWith('/api/works/') && pathname.endsWith('/source') && req.method === 'GET') {
+        const workId = pathname.slice('/api/works/'.length, -'/source'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+        const { srcPath } = findWorkFiles(workId, extraStaticDirs, extraSourceDirs);
+        if (!srcPath) { sendJson(res, 404, { ok: false, error: 'Source not found' }, corsOrigin); return; }
+        sendJson(res, 200, { ok: true, workId, source: fs.readFileSync(srcPath, 'utf8') }, corsOrigin);
         return;
       }
 

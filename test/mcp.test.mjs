@@ -143,3 +143,61 @@ test('MCP stdio server handles MCP Apps resources, entrypoints, app-only tools &
     fs.rmSync(skyHome, { recursive: true, force: true });
   }
 });
+
+test('Slice 2 MCP: skyshow_get_manuscript + skyshow_patch preserves draft state & non-destructive layout keeps bespoke register', async () => {
+  const skyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'skyshow-mcp-s2-'));
+  try {
+    const manuscript = fs.readFileSync(path.join(ROOT, 'examples', '04-espresso-causal-lab.skyshow.md'), 'utf8');
+    const res = await runMcpSession(
+      [
+        { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+        { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'skyshow_compile', arguments: { manuscript, workId: 'esp-live' } } },
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'skyshow_app_save_state', arguments: { workId: 'esp-live', decisions: { d1: ['Keep'] }, comments: [{ id: 'c1', target: 'lab', text: '别丢我' }] } } },
+        { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'skyshow_get_manuscript', arguments: { workId: 'esp-live' } } },
+        {
+          jsonrpc: '2.0',
+          id: 5,
+          method: 'tools/call',
+          params: {
+            name: 'skyshow_patch',
+            arguments: {
+              workId: 'esp-live',
+              operations: [
+                { op: 'set_frontmatter', fields: { subtitle: '增量补丁后的新副标题' } },
+                { op: 'append_block', content: ':::callout id="patch_note" tone="ok" title="热更新成功"\n局部新增区块且保留原有批注。\n:::' },
+              ],
+            },
+          },
+        },
+        { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'skyshow_app_load_work', arguments: { workId: 'esp-live', layout: 'broadsheet', persist: true } } },
+        { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'skyshow_app_delete_work', arguments: { workId: 'esp-live' } } },
+      ],
+      skyHome
+    );
+
+    assert.equal(res[0].result.protocolVersion, '2025-06-18');
+    const gotSrc = res[3].result.structuredContent;
+    assert.equal(gotSrc.ok, true);
+    assert.ok(gotSrc.blocks.some((b) => b.id === 'espresso_lab'));
+
+    const patched = res[4].result.structuredContent;
+    assert.equal(patched.ok, true);
+    assert.equal(patched.patched, true);
+    assert.equal(patched.appliedCount, 2);
+    assert.equal(patched.preservedDraft, true);
+
+    const loaded = res[5].result.structuredContent;
+    assert.equal(loaded.ok, true);
+    assert.equal(loaded.meta.layout, 'broadsheet', 'Layout switched cleanly');
+    assert.equal(loaded.meta.register, 'roastery', 'Non-destructive layout switch MUST preserve bespoke roastery register!');
+    assert.ok(loaded.mainHtml.includes('热更新成功'), 'Patched block must appear in rendered HTML');
+    assert.deepEqual(loaded.savedDraft.decisions, { d1: ['Keep'] }, 'User decisions must survive incremental patch!');
+    assert.equal(loaded.savedDraft.comments[0].text, '别丢我', 'User comments must survive incremental patch!');
+
+    const delRes = res[6].result.structuredContent;
+    assert.equal(delRes.ok, true);
+    assert.equal(delRes.works.length, 0);
+  } finally {
+    fs.rmSync(skyHome, { recursive: true, force: true });
+  }
+});

@@ -312,8 +312,11 @@ async function build() {
           <span class="sky-seg-thumb" data-seg-thumb aria-hidden="true"></span>
           <button type="button" class="shell-seg-btn is-active" data-shell-tab="canvas">画布</button>
           <button type="button" class="shell-seg-btn" data-shell-tab="settings">偏好</button>
-          <button type="button" class="shell-seg-btn" data-shell-tab="inbox">回传</button>
+          <button type="button" class="shell-seg-btn" data-shell-tab="inbox">回传<span id="railInboxBadge" style="margin-left:4px;font-size:10px;opacity:0.75;"></span></button>
         </div>
+      </div>
+      <div style="padding:6px 12px 4px;">
+        <input type="search" id="railWorkFilter" placeholder="筛选作品…" style="width:100%;padding:5px 9px;font-size:12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--canvas);color:var(--ink);font-family:inherit;outline:none;" />
       </div>
       <div class="shell-rail-list" id="railWorkList"></div>
     </aside>
@@ -331,6 +334,7 @@ async function build() {
           </button>
           <div class="shell-pop shell-pop-left" data-menu-pop="works" role="menu">
             <div class="shell-pop-title">作品列表</div>
+            <input type="search" id="switcherWorkFilter" placeholder="筛选作品…" style="width:100%;margin-bottom:6px;padding:5px 8px;font-size:12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg);color:var(--ink);font-family:inherit;outline:none;" />
             <div id="switcherWorkList"></div>
           </div>
         </div>
@@ -350,6 +354,17 @@ async function build() {
             <div class="shell-pop-title">视觉气质</div>
             <div class="shell-swatch-grid" id="shellSwatchGrid"></div>
             <div class="shell-pop-sep"></div>
+            <div class="shell-pop-title">字号与密度</div>
+            <div style="display:flex;gap:4px;margin-bottom:6px;">
+              <button type="button" class="shell-icon-btn" data-shell-font="md" style="flex:1;justify-content:center;">标准</button>
+              <button type="button" class="shell-icon-btn" data-shell-font="lg" style="flex:1;justify-content:center;">偏大</button>
+              <button type="button" class="shell-icon-btn" data-shell-font="xl" style="flex:1;justify-content:center;">演示</button>
+            </div>
+            <div style="display:flex;gap:4px;margin-bottom:6px;">
+              <button type="button" class="shell-icon-btn" data-shell-density="compact" style="flex:1;justify-content:center;">紧凑</button>
+              <button type="button" class="shell-icon-btn" data-shell-density="comfortable" style="flex:1;justify-content:center;">舒展</button>
+            </div>
+            <div class="shell-pop-sep"></div>
             <button type="button" class="shell-pop-item" id="shellThemeToggleBtn">切换深浅色</button>
           </div>
 
@@ -367,6 +382,10 @@ async function build() {
             <button type="button" class="shell-pop-item" data-shell-export="deck-pdf"><span>演示稿横屏 PDF</span></button>
             <button type="button" class="shell-pop-item" data-shell-export="png"><span>高清图片 PNG (2x)</span></button>
             <button type="button" class="shell-pop-item" data-shell-export="md"><span>文字摘要 Markdown</span></button>
+            <div class="shell-pop-sep"></div>
+            <div class="shell-pop-title">源稿与扫描</div>
+            <button type="button" class="shell-pop-item" id="menuOpenSourceBtn"><span>查看 / 微调源稿…</span></button>
+            <button type="button" class="shell-pop-item" id="menuOpenScanBtn"><span>扫描本地代码库…</span></button>
             <div class="shell-pop-sep shell-narrow-only"></div>
             <button type="button" class="shell-pop-item shell-narrow-only" id="menuOpenSettingsBtn"><span>偏好与触发策略…</span></button>
             <button type="button" class="shell-pop-item shell-narrow-only" id="menuOpenInboxBtn"><span>历史回传记录</span></button>

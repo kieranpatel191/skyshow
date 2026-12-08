@@ -477,6 +477,19 @@ export function registerWork(entry) {
   return record;
 }
 
+export function deleteWork(workId) {
+  const safeId = String(workId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeId) return { ok: false, works: listWorks() };
+  const file = path.join(ensureHomeDir(), 'works.json');
+  const prev = listWorks();
+  const next = prev.filter((w) => w.id !== safeId);
+  atomicWriteJson(file, next);
+  try {
+    fs.rmSync(path.join(ensureHomeDir(), 'drafts', `${safeId}.json`), { force: true });
+  } catch {}
+  return { ok: next.length < prev.length, works: next };
+}
+
 export function listFeedback(workId = null) {
   const file = path.join(ensureHomeDir(), 'feedback.json');
   if (!fs.existsSync(file)) return [];

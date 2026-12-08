@@ -14,34 +14,9 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps/app-with-deps';
 import { z } from 'zod';
+import { REGISTER_ACCENT, SWATCH_DEFS, LAYOUT_DIRECTIONS } from '../themes/presets.mjs';
 
-const REGISTER_ACCENT = {
-  roastery: '#B5531A',
-  atelier: '#1A5C61',
-  press: '#B83025',
-  editorial: '#1E3BA5',
-  swiss: '#002FA7',
-  rams: '#C9781D',
-  daylight: '#0066CC',
-  auto: '#1E3BA5',
-};
-
-const SWATCH_DEFS = [
-  { id: 'auto', name: '自动按题材', bg: 'linear-gradient(135deg,#F3EDE0 50%,#181B21 50%)', ink: '#1E3BA5', accent: '#B5531A' },
-  { id: 'roastery', name: '烘焙工坊', bg: '#EFE5D4', ink: '#3B261C', accent: '#B5531A' },
-  { id: 'atelier', name: '产品室', bg: '#E6ECEA', ink: '#1E2A28', accent: '#1A5C61' },
-  { id: 'press', name: '典藏专刊', bg: '#F0EDE2', ink: '#141518', accent: '#B83025' },
-  { id: 'editorial', name: '东方静奢', bg: '#EFEBE1', ink: '#2B2822', accent: '#1E3BA5' },
-  { id: 'swiss', name: '瑞士网格', bg: 'repeating-linear-gradient(90deg,#FFFFFF 0 7px,#ECEEF4 7px 8px)', ink: '#0A0A0C', accent: '#002FA7' },
-  { id: 'rams', name: '精密仪器', bg: '#181C22', ink: '#E6E9EF', accent: '#E08A2E' },
-  { id: 'daylight', name: '纯净原生', bg: '#F2F4F8', ink: '#1D1D1F', accent: '#0066CC' },
-];
-
-const DIRECTIONS = [
-  { id: 'monograph-editorial', layout: 'monograph', reg: 'editorial', theme: 'light', short: '社论长卷', desc: '单栏纵深叙事，先给判断再展开' },
-  { id: 'broadsheet-swiss', layout: 'broadsheet', reg: 'swiss', theme: 'light', short: '瑞士双栏', desc: '左锁结论目录 × 右屏直出主图' },
-  { id: 'cockpit-rams', layout: 'cockpit', reg: 'rams', theme: 'dark', short: '仪表展台', desc: '互动主角顶置首屏 C 位' },
-];
+const DIRECTIONS = LAYOUT_DIRECTIONS;
 
 const MODE_LABELS = {
   smart: { short: '智能优先', desc: '按内容自动择优，持续贴合习惯' },
@@ -68,6 +43,8 @@ const appState = {
   openMenu: null,
   workspaceRoot: '',
   lastCanvasScrollTop: 0,
+  workFilter: '',
+  loadSeq: 0,
   signalSummary: { answered: 0, totalAsks: 0, comments: 0, edits: 0, totalSignals: 0 },
 };
 
@@ -244,20 +221,27 @@ function syncRespondToolbar() {
 function renderRailAndSwitcher() {
   const railList = $('railWorkList');
   const switcherList = $('switcherWorkList');
+  const q = (appState.workFilter || '').trim().toLowerCase();
+  const filtered = q
+    ? appState.works.filter((w) => `${w.title || ''} ${w.id || ''} ${w.mode || ''} ${w.register || ''}`.toLowerCase().includes(q))
+    : appState.works;
   const buildListHtml = () => {
-    if (!appState.works.length) {
-      return '<div class="shell-empty-mini">还没有作品，让 AI 讲解架构或方案会自动出现在这里。</div>';
+    if (!filtered.length) {
+      return `<div class="shell-empty-mini">${q ? '没有匹配的作品' : '还没有作品，让 AI 讲解架构或方案会自动出现在这里。'}</div>`;
     }
-    return appState.works
+    return filtered
       .map((w) => {
         const active = appState.tab === 'canvas' && appState.activeWorkId === w.id;
         const accent = REGISTER_ACCENT[w.register] || REGISTER_ACCENT.editorial;
         const mLbl = MODE_LABELS[w.mode]?.short || w.mode || '作品';
         const rLbl = SWATCH_DEFS.find((s) => s.id === w.register)?.name || w.register || '';
-        return `<button type="button" class="shell-work-item${active ? ' is-active' : ''}" data-open-work="${esc(w.id)}" style="--work-accent:${accent};">
-          <div class="shell-work-title">${esc(w.title)}</div>
-          <div class="shell-work-meta"><span>${esc(mLbl)}</span><span class="shell-work-reg"><i class="shell-pip"></i>${esc(rLbl)}</span></div>
-        </button>`;
+        return `<div style="position:relative;display:flex;align-items:stretch;">
+          <button type="button" class="shell-work-item${active ? ' is-active' : ''}" data-open-work="${esc(w.id)}" style="--work-accent:${accent};flex:1;padding-right:24px;">
+            <div class="shell-work-title">${esc(w.title)}</div>
+            <div class="shell-work-meta"><span>${esc(mLbl)}</span><span class="shell-work-reg"><i class="shell-pip"></i>${esc(rLbl)}</span></div>
+          </button>
+          <button type="button" data-del-work="${esc(w.id)}" title="移除作品" aria-label="移除作品" style="position:absolute;right:4px;top:6px;width:20px;height:20px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;border-radius:4px;opacity:0.55;">×</button>
+        </div>`;
       })
       .join('');
   };
@@ -274,9 +258,34 @@ function renderRailAndSwitcher() {
     };
   });
 
+  document.querySelectorAll('[data-del-work]').forEach((btn) => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      const targetId = btn.dataset.delWork;
+      const res = await callAppTool('skyshow_app_delete_work', { workId: targetId });
+      if (res?.works) {
+        appState.works = res.works;
+        if (appState.activeWorkId === targetId) {
+          appState.activePayload = null;
+          appState.activeWorkId = res.works[0]?.id || null;
+          if (appState.activeWorkId) loadAndMountWork(appState.activeWorkId);
+          else renderEmptyWelcome();
+        } else {
+          renderRailAndSwitcher();
+        }
+        shellToast('已从作品列表移除');
+      }
+    };
+  });
+
   const trigBadge = $('railTriggerBadge');
   if (trigBadge && appState.config) {
     trigBadge.textContent = appState.config.triggerPolicy === 'explicit' ? '唤醒词触发' : '主动直出';
+  }
+  const inboxBadge = $('railInboxBadge');
+  if (inboxBadge) {
+    const cnt = (appState.feedback || []).length;
+    inboxBadge.textContent = cnt > 0 ? `(${cnt})` : '';
   }
 }
 
@@ -310,20 +319,44 @@ function syncAppearanceMenu() {
       .join('');
     grid.querySelectorAll('[data-live-reg]').forEach((btn) => {
       btn.onclick = () => {
-        document.documentElement.dataset.register = btn.dataset.liveReg;
+        const nextReg = btn.dataset.liveReg;
+        document.documentElement.dataset.register = nextReg;
         syncAppearanceMenu();
         updateHeaderPip();
+        if (appState.activeWorkId) {
+          callAppTool('skyshow_app_load_work', { workId: appState.activeWorkId, register: nextReg, persist: true });
+        }
       };
     });
   }
+  document.querySelectorAll('[data-shell-font]').forEach((btn) => {
+    const active = (document.documentElement.dataset.fontScale || 'md') === btn.dataset.shellFont;
+    btn.style.borderColor = active ? 'var(--accent)' : '';
+    btn.style.color = active ? 'var(--accent)' : '';
+    btn.onclick = () => {
+      document.documentElement.dataset.fontScale = btn.dataset.shellFont;
+      syncAppearanceMenu();
+    };
+  });
+  document.querySelectorAll('[data-shell-density]').forEach((btn) => {
+    const active = (document.documentElement.dataset.density || 'comfortable') === btn.dataset.shellDensity;
+    btn.style.borderColor = active ? 'var(--accent)' : '';
+    btn.style.color = active ? 'var(--accent)' : '';
+    btn.onclick = () => {
+      document.documentElement.dataset.density = btn.dataset.shellDensity;
+      syncAppearanceMenu();
+    };
+  });
   const themeBtn = $('shellThemeToggleBtn');
   if (themeBtn) {
     themeBtn.textContent = theme === 'dark' ? '深色仪器 · 切浅色' : '浅色纸面 · 切深色';
     themeBtn.onclick = () => {
       const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      appState.themeOverride = next;
       document.documentElement.dataset.theme = next;
       syncAppearanceMenu();
+      if (appState.activeWorkId) {
+        callAppTool('skyshow_app_load_work', { workId: appState.activeWorkId, theme: next, persist: true });
+      }
     };
   }
 }
@@ -387,12 +420,17 @@ function mountStagePayload(payload) {
 }
 
 async function loadAndMountWork(workId, styleOverride = null) {
+  const reqSeq = ++appState.loadSeq;
+  if (workId && workId !== appState.activeWorkId) {
+    appState.themeOverride = null;
+  }
   const titleEl = $('topWorkTitle');
   if (titleEl && !appState.activePayload) titleEl.textContent = '正在加载画布…';
   const data = await callAppTool('skyshow_app_load_work', {
     workId: workId || '',
     ...(styleOverride || {}),
   });
+  if (reqSeq !== appState.loadSeq) return; // Discard stale out-of-order responses
   if (data?.ok && data.mainHtml) {
     if (data.config) appState.config = data.config;
     if (Array.isArray(data.works)) appState.works = data.works;
@@ -599,7 +637,7 @@ function openSettingsTab() {
   syncRespondToolbar();
 }
 
-function openInboxTab() {
+async function openInboxTab() {
   closeMenus();
   const scrollWrap = $('shellMainScroll');
   if (appState.tab === 'canvas' && scrollWrap) appState.lastCanvasScrollTop = scrollWrap.scrollTop;
@@ -612,6 +650,15 @@ function openInboxTab() {
   if (!panelWrap) return;
   panelWrap.style.display = 'block';
   if (scrollWrap) scrollWrap.scrollTop = 0;
+
+  // Fetch fresh feedback list from server so newly submitted items appear immediately
+  const fresh = await callAppTool('skyshow_app_list_works', {});
+  if (fresh?.ok) {
+    if (Array.isArray(fresh.feedback)) appState.feedback = fresh.feedback;
+    if (Array.isArray(fresh.works)) appState.works = fresh.works;
+    renderRailAndSwitcher();
+  }
+  if (appState.tab !== 'inbox') return;
 
   const items = (appState.feedback || []).length
     ? appState.feedback
@@ -672,11 +719,100 @@ function bindShellControls() {
   // Back-to-canvas button (visible in Settings / Inbox) — restores exact canvas scroll position!
   $('topBackCanvasBtn')?.addEventListener('click', returnToCanvas);
 
+  // Works search filters (synced across rail & switcher popover)
+  const syncFilter = (val) => {
+    appState.workFilter = val;
+    if ($('railWorkFilter') && $('railWorkFilter').value !== val) $('railWorkFilter').value = val;
+    if ($('switcherWorkFilter') && $('switcherWorkFilter').value !== val) $('switcherWorkFilter').value = val;
+    renderRailAndSwitcher();
+  };
+  $('railWorkFilter')?.addEventListener('input', (e) => syncFilter(e.target.value));
+  $('switcherWorkFilter')?.addEventListener('input', (e) => syncFilter(e.target.value));
+
+  // Source drawer & local repo scanner right inside Antigravity Sidebar!
+  $('menuOpenSourceBtn')?.addEventListener('click', () => {
+    closeMenus();
+    if (!appState.activeWorkId || !appState.activePayload) return;
+    const scrollWrap = $('shellMainScroll');
+    if (appState.tab === 'canvas' && scrollWrap) appState.lastCanvasScrollTop = scrollWrap.scrollTop;
+    appState.tab = 'source';
+    syncNavTabs();
+    const viewWrap = $('canvasViewWrap');
+    const panelWrap = $('shellPanelWrap');
+    if (viewWrap) viewWrap.style.display = 'none';
+    if (!panelWrap) return;
+    panelWrap.style.display = 'block';
+    if (scrollWrap) scrollWrap.scrollTop = 0;
+    panelWrap.innerHTML = `<div class="shell-panel">
+      <div class="shell-panel-kicker">SOURCE · .SKYSHOW.MD</div>
+      <h2>查看与微调语义源稿</h2>
+      <p class="shell-panel-desc">直接修改后点击编译生效，画布内已勾选的方案与批注会自动保留。</p>
+      <textarea id="shellSourceEditor" style="width:100%;min-height:340px;padding:12px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--canvas);color:var(--ink);font-family:var(--font-mono);font-size:12px;line-height:1.55;resize:vertical;">${esc(appState.activePayload.rawSource || '')}</textarea>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button type="button" class="sky-btn sky-btn-primary" id="shellSaveSourceBtn">编译并更新画布</button>
+        <button type="button" class="sky-btn sky-btn-ghost" id="shellCancelSourceBtn">取消</button>
+      </div>
+    </div>`;
+    $('shellCancelSourceBtn')?.addEventListener('click', returnToCanvas);
+    $('shellSaveSourceBtn')?.addEventListener('click', async () => {
+      const nextSrc = $('shellSourceEditor')?.value || '';
+      shellToast('正在编译更新…');
+      const res = await callAppTool('skyshow_app_save_source', { workId: appState.activeWorkId, manuscript: nextSrc });
+      if (res?.ok && res.mainHtml) {
+        if (Array.isArray(res.works)) appState.works = res.works;
+        mountStagePayload(res);
+        shellToast('源稿已编译并更新画布');
+      } else {
+        const msg = res?.validation?.errors?.[0]?.message || res?.error || '源稿存在语法错误';
+        shellToast(msg);
+      }
+    });
+  });
+
+  $('menuOpenScanBtn')?.addEventListener('click', () => {
+    closeMenus();
+    const scrollWrap = $('shellMainScroll');
+    if (appState.tab === 'canvas' && scrollWrap) appState.lastCanvasScrollTop = scrollWrap.scrollTop;
+    appState.tab = 'scan';
+    syncNavTabs();
+    const viewWrap = $('canvasViewWrap');
+    const panelWrap = $('shellPanelWrap');
+    if (viewWrap) viewWrap.style.display = 'none';
+    if (!panelWrap) return;
+    panelWrap.style.display = 'block';
+    if (scrollWrap) scrollWrap.scrollTop = 0;
+    const defPath = appState.activePayload?.meta?.workspaceRoot || appState.workspaceRoot || '.';
+    panelWrap.innerHTML = `<div class="shell-panel">
+      <div class="shell-panel-kicker">CODEBASE SCANNER · 多语言架构图谱</div>
+      <h2>扫描本地代码仓库</h2>
+      <p class="shell-panel-desc">支持 JS/TS/Vue/Svelte/Python/Go/Rust/Dart(Flutter)/Java/Kotlin/Swift，自动分析真实依赖、核心热点与循环风险。</p>
+      <div class="shell-taste-add" style="margin-top:14px;">
+        <input id="shellScanPathInp" value="${esc(defPath)}" placeholder="输入本地项目路径，如 /path/to/repo" />
+        <button type="button" class="sky-btn sky-btn-primary" id="shellRunScanBtn">扫描并出图</button>
+      </div>
+    </div>`;
+    const runScan = async () => {
+      const rp = $('shellScanPathInp')?.value.trim();
+      if (!rp) return;
+      shellToast('正在静态扫描代码库…');
+      const res = await callAppTool('skyshow_app_scan_repo', { repoPath: rp });
+      if (res?.ok && res.mainHtml) {
+        if (Array.isArray(res.works)) appState.works = res.works;
+        mountStagePayload(res);
+        shellToast('代码库架构图已生成');
+      } else {
+        shellToast(res?.error || '扫描失败');
+      }
+    };
+    $('shellRunScanBtn')?.addEventListener('click', runScan);
+    $('shellScanPathInp')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') runScan(); });
+  });
+
   // Settings / Inbox entries inside More popover (for narrow side pane where rail is hidden!)
   $('menuOpenSettingsBtn')?.addEventListener('click', () => openSettingsTab());
   $('menuOpenInboxBtn')?.addEventListener('click', () => openInboxTab());
 
-  // Layout 1/2/3 switcher inside Layout popover
+  // Non-destructive Layout 1/2/3 switcher: ONLY changes skeleton layout, preserves bespoke subject register & theme!
   document.querySelectorAll('[data-live-layout]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       closeMenus();
@@ -685,11 +821,9 @@ function bindShellControls() {
       const dir = DIRECTIONS.find((d) => d.layout === layout);
       await loadAndMountWork(appState.activeWorkId, {
         layout,
-        register: dir?.reg,
-        theme: dir?.theme,
         persist: true,
       });
-      shellToast(`已切换骨架：${dir?.short || layout}`);
+      shellToast(`已切换骨架：${dir?.short || layout}（保留原题材配色）`);
     });
   });
 

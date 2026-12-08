@@ -26,6 +26,7 @@ import {
   renderTree,
 } from '../renderers/blocks.mjs';
 import { renderTopology } from '../renderers/topology.mjs';
+import { CONCRETE_SWATCH_DEFS } from '../themes/presets.mjs';
 import { renderPlanTree } from '../renderers/plan-tree.mjs';
 import { renderSandbox, renderScene3dStandalone } from '../renderers/sandbox.mjs';
 import { renderChart, renderCases, renderMockup } from '../renderers/charts.mjs';
@@ -295,20 +296,12 @@ export function compileManuscript(source, options = {}) {
     askCount: ir.askCount,
   }).replace(/</g, '\\u003c');
 
-  const swatchDefs = [
-    { id: 'editorial', label: '东方静奢', bg: '#F7F5F0', accent: '#1E3BA5' },
-    { id: 'roastery', label: '烘焙工坊', bg: '#F7F3EB', accent: '#B5531A' },
-    { id: 'atelier', label: '产品室', bg: '#F6F6F2', accent: '#1A5C61' },
-    { id: 'press', label: '典藏专刊', bg: '#F7F6F1', accent: '#B83025' },
-    { id: 'swiss', label: '瑞士蓝图', bg: '#FAFAF8', accent: '#002FA7' },
-    { id: 'rams', label: '精密仪器', bg: '#15181D', accent: '#E08A2E' },
-  ];
-  const swatchHtml = swatchDefs
+  const swatchHtml = CONCRETE_SWATCH_DEFS
     .map(
       (s) =>
         `<button type="button" class="sky-swatch${ir.style.register === s.id ? ' is-selected' : ''}" data-pick-register="${s.id}">
           <span class="sky-swatch-chip" style="background:${s.bg};--chip-accent:${s.accent};"></span>
-          <span>${s.label}</span>
+          <span>${s.name}</span>
         </button>`
     )
     .join('');

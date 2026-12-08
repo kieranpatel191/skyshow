@@ -2,6 +2,7 @@
  * Inverted-Pyramid Claim Tree Renderer (Why > What > How > Where).
  * Fuses html-plan's progressive disclosure & inline Respond loop with museum-grade restraint.
  */
+import crypto from 'node:crypto';
 import { escHtml, renderInlineMd, renderAskCard, renderHighlightedCode } from './blocks.mjs';
 
 const LEVEL_LABELS = {
@@ -12,9 +13,15 @@ const LEVEL_LABELS = {
   scope: '边界范围',
 };
 
-function renderExhibit(ex, claimId, idx) {
+function stableSchemaKey(claim, ex, idx) {
+  const anchor = claim.ref || claim.text || ex.lang || 'schema';
+  const hash = crypto.createHash('sha1').update(`${anchor}|${ex.lang || ''}|${idx}`).digest('hex').slice(0, 8);
+  return `schema_${hash}`;
+}
+
+function renderExhibit(ex, claim, idx) {
   if (ex.kind === 'schema') {
-    const schemaId = `${claimId}_schema_${idx}`;
+    const schemaId = stableSchemaKey(claim, ex, idx);
     return `<div class="sky-exhibit" data-schema-wrap="${escHtml(schemaId)}">
       <div class="sky-exhibit-bar">
         <span>数据结构 (${escHtml(ex.lang)})</span>
@@ -70,7 +77,7 @@ function renderClaim(claim, depth, pathPrefix) {
   const hasBody = (claim.exhibits?.length || 0) + (claim.asks?.length || 0) + (claim.children?.length || 0) > 0;
   const levelLabel = claim.tag || LEVEL_LABELS[claim.level] || claim.level;
 
-  const exhibitsHtml = (claim.exhibits || []).map((ex, i) => renderExhibit(ex, claimId, i)).join('');
+  const exhibitsHtml = (claim.exhibits || []).map((ex, i) => renderExhibit(ex, claim, i)).join('');
   const asksHtml = (claim.asks || []).map((a) => renderAskCard(a)).join('');
   const childrenHtml = (claim.children || [])
     .map((ch, i) => renderClaim(ch, depth + 1, `${claimId}_${i}`))

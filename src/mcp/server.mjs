@@ -14,6 +14,7 @@ import {
   removeTasteNote,
   listWorks,
   registerWork,
+  deleteWork,
   listFeedback,
   appendFeedback,
   saveWorkDraftState,
@@ -25,6 +26,7 @@ import {
 } from '../core/config.mjs';
 import { readLedger, recordLedgerEntry } from '../core/ledger.mjs';
 import { parseManuscript } from '../core/parser.mjs';
+import { extractManuscriptBlocks, applyManuscriptPatch } from '../core/patcher.mjs';
 import { normalizeIR } from '../core/ir.mjs';
 import { validateIR } from '../core/validator.mjs';
 import { compileManuscript, compileStageFragment } from '../core/compiler.mjs';
@@ -154,6 +156,48 @@ export const TOOLS = [
     },
   },
   {
+    name: 'skyshow_get_manuscript',
+    description:
+      'Read the current .skyshow.md source and block ID index of an existing work before calling skyshow_patch for token-efficient incremental edits.',
+    inputSchema: {
+      type: 'object',
+      required: ['workId'],
+      properties: { workId: { type: 'string' } },
+    },
+  },
+  {
+    name: 'skyshow_patch',
+    title: 'SkyShow Patch',
+    description:
+      'Incrementally patch an existing SkyShow work (set_frontmatter, replace_block, insert_after, insert_before, append_block, delete_block, replace_text) without rewriting the full manuscript or losing user decisions/comments/schema edits.',
+    inputSchema: {
+      type: 'object',
+      required: ['workId', 'operations'],
+      properties: {
+        workId: { type: 'string' },
+        operations: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              op: { type: 'string', enum: ['set_frontmatter', 'replace_block', 'insert_after', 'insert_before', 'append_block', 'delete_block', 'replace_text'] },
+              blockId: { type: 'string' },
+              content: { type: 'string' },
+              key: { type: 'string' },
+              value: { type: 'string' },
+              fields: { type: 'object' },
+              target: { type: 'string' },
+              replacement: { type: 'string' },
+              replaceAll: { type: 'boolean' },
+            },
+          },
+        },
+        workspaceRoot: { type: 'string' },
+      },
+    },
+    _meta: INLINE_UI_META,
+  },
+  {
     name: 'skyshow_read_feedback',
     description:
       'Read structured user decisions, Schema edits, inline comments, and sandbox snapshots submitted from SkyShow pages.',
@@ -246,6 +290,39 @@ export const TOOLS = [
       properties: {
         workId: { type: 'string' },
         format: { type: 'string', enum: ['html', 'pptx', 'pdf', 'deck-pdf', 'png', 'md'] },
+      },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'skyshow_app_delete_work',
+    description: 'App-only: remove a work from the local library.',
+    inputSchema: {
+      type: 'object',
+      required: ['workId'],
+      properties: { workId: { type: 'string' } },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'skyshow_app_scan_repo',
+    description: 'App-only: scan a local codebase directory and compile directly into the canvas.',
+    inputSchema: {
+      type: 'object',
+      required: ['repoPath'],
+      properties: { repoPath: { type: 'string' } },
+    },
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: 'skyshow_app_save_source',
+    description: 'App-only: validate, compile, and save edited .skyshow.md source for a work.',
+    inputSchema: {
+      type: 'object',
+      required: ['workId', 'manuscript'],
+      properties: {
+        workId: { type: 'string' },
+        manuscript: { type: 'string' },
       },
     },
     _meta: APP_ONLY_META,
@@ -443,6 +520,46 @@ export async function handleToolCall(name, args = {}) {
     }
     return scanned;
   }
+  if (name === 'skyshow_get_manuscript') {
+    const { work, srcPath } = findWorkPaths(args.workId);
+    if (!work || !srcPath) {
+      return { ok: false, error: `未找到作品 "${args.workId}" 的源稿`, availableWorkIds: listWorks().map((w) => w.id) };
+    }
+    const manuscript = fs.readFileSync(srcPath, 'utf8');
+    const { blocks } = extractManuscriptBlocks(manuscript);
+    return {
+      ok: true,
+      workId: work.id,
+      title: work.title,
+      blocks: blocks.map((b) => ({ id: b.id, type: b.type, startLine: b.start + 1, endLine: b.end + 1 })),
+      manuscript,
+    };
+  }
+  if (name === 'skyshow_patch') {
+    const { work, srcPath } = findWorkPaths(args.workId);
+    if (!work || !srcPath) {
+      return { ok: false, error: `未找到要增量更新的作品 "${args.workId}"`, availableWorkIds: listWorks().map((w) => w.id) };
+    }
+    const prevSource = fs.readFileSync(srcPath, 'utf8');
+    const patched = applyManuscriptPatch(prevSource, args.operations || []);
+    if (!patched.ok) {
+      return { ok: false, errors: patched.errors, appliedCount: patched.appliedCount };
+    }
+    const compiled = compileAndRegister(
+      {
+        manuscript: patched.manuscript,
+        workId: work.id,
+        workspaceRoot: args.workspaceRoot || work.workspaceRoot || '',
+      },
+      'pane'
+    );
+    return {
+      ...compiled,
+      patched: true,
+      appliedCount: patched.appliedCount,
+      preservedDraft: Boolean(loadWorkDraftState(work.id)),
+    };
+  }
   if (name === 'skyshow_read_feedback') {
     return { ok: true, feedback: listFeedback(args.workId || null) };
   }
@@ -504,6 +621,7 @@ export async function handleToolCall(name, args = {}) {
       mainHtml: frag.mainHtml,
       meta: { ...frag.meta, workspaceRoot: work.workspaceRoot || '' },
       hasBento: frag.hasBento,
+      rawSource: rawSrc,
       work,
       works: listWorks(),
       config: loadConfig(),
@@ -588,6 +706,31 @@ export async function handleToolCall(name, args = {}) {
       return { ok: true, format: fmt, filename, outputPath: outPath };
     }
     return { ok: false, error: `不支持的导出格式: ${fmt}` };
+  }
+  if (name === 'skyshow_app_delete_work') {
+    const res = deleteWork(args.workId);
+    return { ok: res.ok, works: res.works };
+  }
+  if (name === 'skyshow_app_scan_repo') {
+    const absRepo = path.resolve(String(args.repoPath || '.'));
+    if (!fs.existsSync(absRepo)) return { ok: false, error: `路径不存在：${absRepo}` };
+    const scanned = scanCodebase(absRepo);
+    const compiled = compileAndRegister({ manuscript: scanned.manuscript, workspaceRoot: absRepo }, 'pane');
+    if (!compiled.ok) return compiled;
+    return handleToolCall('skyshow_app_load_work', { workId: compiled.workId });
+  }
+  if (name === 'skyshow_app_save_source') {
+    const { work } = findWorkPaths(args.workId);
+    const compiled = compileAndRegister(
+      {
+        manuscript: String(args.manuscript || ''),
+        workId: work?.id || args.workId,
+        workspaceRoot: work?.workspaceRoot || '',
+      },
+      'pane'
+    );
+    if (!compiled.ok) return compiled;
+    return handleToolCall('skyshow_app_load_work', { workId: compiled.workId });
   }
 
   throw new Error(`Unknown tool: ${name}`);

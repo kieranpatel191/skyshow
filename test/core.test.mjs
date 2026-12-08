@@ -262,3 +262,40 @@ edges:
   const edgeErr = badVal.errors.find((e) => e.code === 'E02_DANGLING_EDGE');
   assert.ok(edgeErr?.hint?.includes('n1'), 'E02 must list valid declared node IDs');
 });
+
+test('Slice 2: Multi-language codebase scanner resolves Python, Go, Rust, Dart(Flutter) & TS ESM imports with real line numbers', () => {
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'skyshow-multilang-'));
+  try {
+    fs.mkdirSync(path.join(tmpRepo, 'pypkg'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'pypkg', 'db.py'), '# comment\ndef connect():\n    return True\n');
+    fs.writeFileSync(path.join(tmpRepo, 'pypkg', 'api.py'), 'from .db import connect\n\ndef handle():\n    return connect()\n');
+
+    fs.writeFileSync(path.join(tmpRepo, 'go.mod'), 'module example.com/demo\n');
+    fs.mkdirSync(path.join(tmpRepo, 'internal', 'store'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'internal', 'store', 'store.go'), 'package store\n\nfunc Save() {}\n');
+    fs.writeFileSync(path.join(tmpRepo, 'main.go'), 'package main\nimport "example.com/demo/internal/store"\nfunc main() { store.Save() }\n');
+
+    fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'src', 'engine.rs'), 'pub fn run() {}\n');
+    fs.writeFileSync(path.join(tmpRepo, 'src', 'lib.rs'), 'mod engine;\npub fn boot() { engine::run(); }\n');
+
+    fs.writeFileSync(path.join(tmpRepo, 'pubspec.yaml'), 'name: demo_app\n');
+    fs.mkdirSync(path.join(tmpRepo, 'lib', 'services'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'lib', 'services', 'auth.dart'), 'class AuthService {}\n');
+    fs.writeFileSync(path.join(tmpRepo, 'lib', 'main.dart'), "import 'package:demo_app/services/auth.dart';\nvoid main() {}\n");
+
+    // TS ESM .js -> .ts resolution
+    fs.mkdirSync(path.join(tmpRepo, 'web'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'web', 'util.ts'), '\n\nexport function calc() { return 1; }\n');
+    fs.writeFileSync(path.join(tmpRepo, 'web', 'app.ts'), "import { calc } from './util.js';\nexport const v = calc();\n");
+
+    const scanned = scanCodebase(tmpRepo);
+    assert.ok(scanned.nodeCount >= 10, `Expected >=10 multi-lang nodes, got ${scanned.nodeCount}`);
+    assert.ok(scanned.edgeCount >= 5, `Expected >=5 real edges across Py/Go/Rust/Dart/TS-ESM, got ${scanned.edgeCount}`);
+    assert.ok(scanned.manuscript.includes('web/util.ts:3'), 'Must cite real declaration line number (:3) instead of hardcoded :1');
+    const comp = compileManuscript(scanned.manuscript, { disableLedger: true });
+    assert.equal(comp.ok, true);
+  } finally {
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
+  }
+});
