@@ -83,8 +83,8 @@ function renderClaim(claim, depth, pathPrefix) {
         <span class="sky-level-tag">${escHtml(levelLabel)}</span>
         <span>${renderInlineMd(claim.text)}</span>
       </button>
-      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-        ${claim.ref ? `<span class="sky-ref-chip">${escHtml(claim.ref)}</span>` : ''}
+      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;max-width:100%;">
+        ${claim.ref && !String(claim.text || '').includes(claim.ref) ? `<span class="sky-ref-chip">${escHtml(claim.ref)}</span>` : ''}
         <button type="button" class="sky-comment-trigger" data-comment-target="${escHtml(claim.text.slice(0, 36))}">批注</button>
       </div>
     </div>

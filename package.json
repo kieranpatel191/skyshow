@@ -1,9 +1,21 @@
 {
   "name": "skyshow",
-  "version": "0.1.0",
-  "description": "Turn any idea, workflow, plan, or codebase into a museum-grade, self-contained interactive HTML artifact — 1/8 token semantic DSL, 5 unified modalities, preference-first workflow engine, and cross-agent bidirectional loop.",
+  "version": "2.0.0",
+  "description": "Zero-dependency 1/8-token interactive visualization engine & native Antigravity MCP App sidebar plugin — compiles .skyshow.md into offline bespoke interactive HTML with 3D instruments, bidirectional causal resonance, interactive topology, decision trees, and 1-click chat roundtrip.",
   "type": "module",
   "license": "MIT",
+  "author": {
+    "name": "SkyShow Contributors",
+    "url": "https://github.com/kieranpatel191/skyshow"
+  },
+  "homepage": "https://github.com/kieranpatel191/skyshow#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kieranpatel191/skyshow.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kieranpatel191/skyshow/issues"
+  },
   "engines": {
     "node": ">=20.0.0"
   },

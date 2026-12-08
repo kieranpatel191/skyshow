@@ -1,21 +1,44 @@
 /**
- * Build and install the self-contained SkyShow Antigravity Sidebar Plugin into
+ * Install the self-contained SkyShow Antigravity Sidebar Plugin into
  * `~/.gemini/config/plugins/skyshow/` (or `--dest <dir>` for isolated verification).
+ *
+ * Zero `npm install` required: ships with prebuilt single-file `dist/app-shell.html`.
+ * Pass `--rebuild` when developing `src/mcp-app/shell.js` to re-bundle via esbuild.
+ * Pass `--trigger proactive|explicit` to override initial AI trigger policy.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { loadConfig } from '../src/core/config.mjs';
+import { loadConfig, saveConfig } from '../src/core/config.mjs';
 import { buildPluginRulesMarkdown } from '../src/plugin/rule-sync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
+const REPO_URL = 'https://github.com/kieranpatel191/skyshow';
+
+function assertNodeVersion() {
+  const major = Number(process.versions.node.split('.')[0]);
+  if (!Number.isFinite(major) || major < 20) {
+    console.error(`[skyshow] Node.js >= 20 is required (current: v${process.versions.node}).`);
+    process.exit(1);
+  }
+}
+
+function getArgValue(flag) {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && process.argv[idx + 1] && !process.argv[idx + 1].startsWith('--')) {
+    return process.argv[idx + 1];
+  }
+  const prefix = `${flag}=`;
+  const eq = process.argv.find((a) => a.startsWith(prefix));
+  return eq ? eq.slice(prefix.length) : null;
+}
 
 function parseDest() {
-  const idx = process.argv.indexOf('--dest');
-  if (idx !== -1 && process.argv[idx + 1]) return path.resolve(process.argv[idx + 1]);
+  const custom = getArgValue('--dest');
+  if (custom) return path.resolve(custom);
   return path.join(os.homedir(), '.gemini', 'config', 'plugins', 'skyshow');
 }
 
@@ -34,12 +57,25 @@ const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" 
 `;
 
 function main() {
-  // 1. Rebuild single-file MCP App shell fresh
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build-mcp-app.mjs')], { stdio: 'inherit' });
+  assertNodeVersion();
+
+  const forceRebuild = process.argv.includes('--rebuild');
+  const shellPath = path.join(ROOT, 'dist', 'app-shell.html');
+  let appShellSource = 'prebuilt';
+
+  // 1. Use prebuilt single-file MCP App shell by default (zero npm-install needed);
+  //    rebuild via esbuild only if --rebuild is explicitly requested or dist/app-shell.html is missing.
+  if (forceRebuild || !fs.existsSync(shellPath)) {
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build-mcp-app.mjs')], { stdio: 'inherit' });
+    appShellSource = 'rebuilt';
+  }
 
   const dest = parseDest();
   const runtimeDir = path.join(dest, 'runtime');
   fs.mkdirSync(dest, { recursive: true });
+
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const version = pkg.version || '2.0.0';
 
   // 2. Write plugin.json (strictly adhering to Antigravity allowed top-level fields)
   const pluginJson = {
@@ -47,7 +83,13 @@ function main() {
     displayName: 'SkyShow',
     description:
       '将复杂架构、方案决策、因果实验与代码库编译为高品味交互式可视化页面，原生运行于 Antigravity 右侧辅助栏、全局工作台与聊天内联卡，支持页内拍板批注一键发回 AI 与随时切换触发策略。',
-    version: '2.0.0',
+    version,
+    author: {
+      name: 'SkyShow Contributors',
+      url: REPO_URL,
+    },
+    homepage: REPO_URL,
+    repository: REPO_URL,
     logo: 'assets/logo.svg',
     suggestedPrompts: [
       '用 SkyShow 扫描当前项目，在侧边栏画出带真实源码跳转的交互架构图',
@@ -57,7 +99,10 @@ function main() {
   };
   fs.writeFileSync(path.join(dest, 'plugin.json'), JSON.stringify(pluginJson, null, 2) + '\n', 'utf8');
 
-  // 3. Write high-contrast square SVG logo
+  // 3. Copy user-facing README & write high-contrast square SVG logo
+  if (fs.existsSync(path.join(ROOT, 'README.md'))) {
+    fs.copyFileSync(path.join(ROOT, 'README.md'), path.join(dest, 'README.md'));
+  }
   fs.mkdirSync(path.join(dest, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(dest, 'assets', 'logo.svg'), LOGO_SVG, 'utf8');
 
@@ -68,50 +113,83 @@ function main() {
   fs.cpSync(path.join(ROOT, 'src'), path.join(runtimeDir, 'src'), { recursive: true });
   fs.cpSync(path.join(ROOT, 'examples'), path.join(runtimeDir, 'examples'), { recursive: true });
   fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(runtimeDir, 'package.json'));
-  fs.copyFileSync(path.join(ROOT, 'dist', 'app-shell.html'), path.join(runtimeDir, 'dist', 'app-shell.html'));
+  fs.copyFileSync(shellPath, path.join(runtimeDir, 'dist', 'app-shell.html'));
 
-  // 5. Write resilient bash launcher resolving Node >=20 cleanly under macOS GUI PATH
-  const binDir = path.join(dest, 'bin');
-  fs.mkdirSync(binDir, { recursive: true });
-  const launcherPath = path.join(binDir, 'skyshow-mcp');
-  const nodeFallback = process.execPath;
-  const launcher = `#!/usr/bin/env bash
+  // 5. Write cross-platform MCP launcher & mcp_config.json
+  const isWin = process.platform === 'win32';
+  let mcpConfig;
+
+  if (isWin) {
+    mcpConfig = {
+      mcpServers: {
+        skyshow: {
+          command: process.execPath,
+          args: [
+            '${PLUGIN_ROOT}/runtime/bin/skyshow.mjs',
+            'mcp',
+            '--data_dir=${PLUGIN_DATA}',
+            '--rules_path=${PLUGIN_ROOT}/rules/AGENTS.md',
+            '--seed-examples',
+          ],
+        },
+      },
+    };
+  } else {
+    const binDir = path.join(dest, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const launcherPath = path.join(binDir, 'skyshow-mcp');
+    const nodeFallback = process.execPath;
+    // Prefer the verified Node >=20 runtime that ran the installer; fall back cleanly on relocated installs.
+    const launcher = `#!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_ROOT="$(cd "\${SCRIPT_DIR}/.." && pwd)"
-NODE_BIN="$(command -v node || true)"
+NODE_BIN=""
+for cand in "${nodeFallback}" "$(command -v node || true)" /opt/homebrew/bin/node /usr/local/bin/node; do
+  if [[ -n "\${cand}" && -x "\${cand}" ]]; then
+    NODE_BIN="\${cand}"
+    break
+  fi
+done
 if [[ -z "\${NODE_BIN}" ]]; then
-  for cand in "${nodeFallback}" /opt/homebrew/bin/node /usr/local/bin/node; do
-    if [[ -x "\${cand}" ]]; then NODE_BIN="\${cand}"; break; fi
-  done
+  echo "[skyshow-mcp] Node.js >= 20 not found in PATH" >&2
+  exit 1
 fi
 exec "\${NODE_BIN}" "\${PLUGIN_ROOT}/runtime/bin/skyshow.mjs" mcp "$@"
 `;
-  fs.writeFileSync(launcherPath, launcher, { mode: 0o755 });
+    fs.writeFileSync(launcherPath, launcher, { mode: 0o755 });
 
-  // 6. Write mcp_config.json (namespaced server key "skyshow", uses ${PLUGIN_ROOT} and ${PLUGIN_DATA})
-  const mcpConfig = {
-    mcpServers: {
-      skyshow: {
-        command: 'bash',
-        args: [
-          '${PLUGIN_ROOT}/bin/skyshow-mcp',
-          '--data_dir=${PLUGIN_DATA}',
-          '--rules_path=${PLUGIN_ROOT}/rules/AGENTS.md',
-          '--seed-examples',
-        ],
+    mcpConfig = {
+      mcpServers: {
+        skyshow: {
+          command: 'bash',
+          args: [
+            '${PLUGIN_ROOT}/bin/skyshow-mcp',
+            '--data_dir=${PLUGIN_DATA}',
+            '--rules_path=${PLUGIN_ROOT}/rules/AGENTS.md',
+            '--seed-examples',
+          ],
+        },
       },
-    },
-  };
+    };
+  }
   fs.writeFileSync(path.join(dest, 'mcp_config.json'), JSON.stringify(mcpConfig, null, 2) + '\n', 'utf8');
 
-  // 7. Write rules/AGENTS.md honoring current triggerPolicy (default: proactive)
+  // 6. Write rules/AGENTS.md honoring triggerPolicy (default: proactive)
+  const triggerArg = getArgValue('--trigger');
   const cfg = loadConfig();
+  let triggerPolicy = cfg.triggerPolicy || 'proactive';
+  if (triggerArg === 'proactive' || triggerArg === 'explicit') {
+    triggerPolicy = triggerArg;
+    if (!getArgValue('--dest')) {
+      saveConfig({ triggerPolicy });
+    }
+  }
   const rulesDir = path.join(dest, 'rules');
   fs.mkdirSync(rulesDir, { recursive: true });
-  fs.writeFileSync(path.join(rulesDir, 'AGENTS.md'), buildPluginRulesMarkdown(cfg.triggerPolicy || 'proactive'), 'utf8');
+  fs.writeFileSync(path.join(rulesDir, 'AGENTS.md'), buildPluginRulesMarkdown(triggerPolicy), 'utf8');
 
-  // 8. Copy on-demand Skill manual & DSL cheatsheet into skills/skyshow/
+  // 7. Copy on-demand Skill manual & DSL cheatsheet into skills/skyshow/
   const skillDest = path.join(dest, 'skills', 'skyshow');
   fs.rmSync(skillDest, { recursive: true, force: true });
   fs.cpSync(path.join(ROOT, 'skill'), skillDest, { recursive: true });
@@ -120,8 +198,11 @@ exec "\${NODE_BIN}" "\${PLUGIN_ROOT}/runtime/bin/skyshow.mjs" mcp "$@"
     JSON.stringify(
       {
         ok: true,
+        version,
+        platform: process.platform,
+        appShellSource,
         installedDir: dest,
-        triggerPolicy: cfg.triggerPolicy || 'proactive',
+        triggerPolicy,
         appShellBytes: fs.statSync(path.join(runtimeDir, 'dist', 'app-shell.html')).size,
       },
       null,

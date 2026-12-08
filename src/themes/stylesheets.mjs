@@ -726,6 +726,8 @@ body {
   background: var(--surface);
   padding: 2px 7px;
   border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .sky-diag-list {
   display: grid;
@@ -810,7 +812,8 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 .sky-claim-head .sky-comment-trigger { opacity: 0; }
 .sky-claim-head:hover .sky-comment-trigger,
@@ -830,6 +833,14 @@ body {
   align-items: baseline;
   gap: 8px;
   line-height: 1.55;
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sky-claim-head .sky-ref-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sky-claim-caret {
   display: inline-block;
@@ -866,12 +877,24 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   padding: 6px 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   font-size: 12px;
   color: var(--muted);
+}
+.sky-exhibit-bar > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sky-exhibit-bar .sky-ref-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sky-exhibit pre, .sky-schema-edit {
   margin: 0;
@@ -1180,11 +1203,11 @@ body {
 }
 .sky-chapters {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   padding: 9px 14px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
-  overflow-x: auto;
 }
 .sky-chap-btn {
   appearance: none;
